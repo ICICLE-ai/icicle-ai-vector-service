@@ -105,6 +105,20 @@ python benchmark/quality/report.py benchmark/results/<run-id>
 `prepare.py` caches embeddings locally, so re-uploading after a Qdrant reset needs
 only step 2. Runtime is dominated by the cross-encoders — use `--limit` to bound it.
 
+### 7. v2 search modes (and shared collections)
+
+```bash
+k6 run benchmark/k6/v2_search.js                               # 40/30/15/15 similarity/hybrid/keyword/mmr
+SHARED_COLLECTION=shared_icicle k6 run benchmark/k6/v2_search.js
+```
+
+Seeds `POINTS_PER_USER` points per token through `POST /v2/collections/{c}/embeddings`
+(v2 collections carry BM25 vectors), then holds `RATE` across the modes, each with its
+own latency trend (`lat_v2_<mode>`). With `SHARED_COLLECTION`, the first token must be an
+editor of that shared collection; it seeds it and every token reads it — the single hot
+collection case. Tune the mix with `MIX_SIMILARITY`, `MIX_HYBRID`, `MIX_KEYWORD`, `MIX_MMR`.
+Compare `WEB_CONCURRENCY=1` vs `2` on the same pod to see the worker effect.
+
 ---
 
 ## Configuration

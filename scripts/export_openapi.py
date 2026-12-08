@@ -28,7 +28,7 @@ SERVERS = [
 _BASELINE = {
     "QDRANT_URL": "http://localhost:6333",
     "AUTH_ISSUER": "https://icicleai.tapis.io/v3/tokens",
-    "AUTH_JWKS_URL": "https://icicleai.tapis.io/v3/tenants/icicleai",
+    "AUTH_JWKS_URL": "https://issuer.example.org/jwks.json",
     "AUTH_ALLOWED_TENANTS": '["icicleai"]',
 }
 _OVERRIDABLE = ("AUTH_", "TAPIS_", "SHARED_", "RERANK_", "MAX_", "SPARSE_")
