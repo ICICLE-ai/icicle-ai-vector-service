@@ -38,6 +38,12 @@ agents.md
 coverage.xml
 htmlcov/
 .pytest_cache/
+.hypothesis/
+.ruff_cache/
+.mypy_cache/
+
+# Local agent / editor state
+.claude/
 
 # Benchmark run data and cached corpora (regenerable; the harness itself is tracked)
 benchmark/results/
