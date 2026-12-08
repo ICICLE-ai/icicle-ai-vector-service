@@ -91,7 +91,7 @@ async def test_none_mode_logs_a_loud_warning(caplog, monkeypatch):
 
     from src.app.core.settings import Settings
 
-    for name in ("AUTH_PRESET", "TAPIS_ISSUER", "TAPIS_JWKS_URL", "TAPIS_TENANT_ID"):
+    for name in ("AUTH_PRESET", "AUTH_ISSUER", "AUTH_JWKS_URL", "AUTH_TENANTS"):
         monkeypatch.delenv(name, raising=False)
     await main.start_auth(FastAPI(), Settings(_env_file=None))
     assert "AUTHENTICATION IS DISABLED" in caplog.text
@@ -107,7 +107,7 @@ async def test_failed_discovery_stops_startup(monkeypatch):
         raise ConnectionError(url)
 
     monkeypatch.setattr(security, "fetch_json", unreachable)
-    for name in ("TAPIS_ISSUER", "TAPIS_JWKS_URL", "TAPIS_TENANT_ID"):
+    for name in ("AUTH_ISSUER", "AUTH_JWKS_URL", "AUTH_TENANTS"):
         monkeypatch.delenv(name, raising=False)
     cfg = Settings(_env_file=None, auth_preset="oidc", auth_issuer="https://idp.example.org")
     with pytest.raises(SystemExit, match="discovery failed"):

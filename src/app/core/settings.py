@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Literal
 
@@ -11,6 +12,14 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ..domain.shared import SharedCollectionSpec, validate_catalog
 from .auth_config import AuthConfig, IssuerSpec, Preset, resolve_auth
+
+# Variables from older releases. Starting with one set is an error (rather than
+# silently ignoring it), so an un-migrated deployment cannot boot without auth.
+RETIRED_ENV = {
+    "TAPIS_ISSUER": "AUTH_ISSUER",
+    "TAPIS_JWKS_URL": "AUTH_JWKS_URL",
+    "TAPIS_TENANT_ID": "AUTH_TENANTS",
+}
 
 # Accepted for backward compatibility; each maps to the fastembed ONNX model id.
 RERANK_MODEL_ALIASES = {
@@ -61,10 +70,7 @@ class Settings(BaseSettings):
     auth_jwks_min_refresh_seconds: int = Field(30, ge=0)
     auth_http_timeout_seconds: float = Field(5.0, gt=0)
     auth_anonymous_user: str = Field("anonymous", min_length=1)
-    # Tapis preset inputs. {tenant} in the URLs expands to one issuer per tenant.
-    tapis_issuer: str | None = None
-    tapis_jwks_url: str | None = None
-    tapis_tenant_id: str | None = None  # comma list
+    auth_tenants: str | None = None  # comma list; {tenant} in AUTH_ISSUER/AUTH_JWKS_URL expands per entry
 
     # --- Server / performance (0 = size automatically from the CPU limit) ---
     web_concurrency: int = Field(2, ge=1)
@@ -102,8 +108,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "qdrant_api_key", "auth_issuer", "auth_jwks_url", "auth_audience", "auth_headers",
-        "auth_username_claim", "auth_tenant_claim", "tapis_issuer", "tapis_jwks_url",
-        "tapis_tenant_id", "v1_sunset", "shared_collections_file", mode="before",
+        "auth_username_claim", "auth_tenant_claim", "auth_tenants", "v1_sunset", "shared_collections_file", mode="before",
     )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
@@ -145,6 +150,12 @@ class Settings(BaseSettings):
                 name: SharedCollectionSpec.model_validate(spec) for name, spec in raw.items()
             }
         validate_catalog(self.shared_collections, self.max_vector_dim)
+        retired = [f"{old} -> {new}" for old, new in RETIRED_ENV.items() if os.environ.get(old)]
+        if retired:
+            raise ValueError(
+                f"Rename retired variables: {', '.join(retired)} (and set AUTH_PRESET). "
+                "See docs/configuration.md#auth."
+            )
         self._auth = resolve_auth(self)  # raises ValueError on misconfiguration
         return self
 

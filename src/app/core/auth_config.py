@@ -1,4 +1,4 @@
-"""Resolve the AUTH_* / TAPIS_* environment into one validated ``AuthConfig``.
+"""Resolve the AUTH_* environment into one validated ``AuthConfig``.
 
 Presets only supply defaults; every explicit ``AUTH_*`` value overrides them.
 The mode is never inferred from other variables: ``AUTH_PRESET`` decides.
@@ -70,16 +70,15 @@ def split_list(value: str | None) -> list[str]:
     return [part.strip() for part in text.split(",") if part.strip()]
 
 
-def _tapis_issuers(issuer: str | None, jwks_url: str | None, tenants: list[str]) -> list[IssuerConfig]:
-    if not issuer:
-        return []
+def _expand_issuer(issuer: str, jwks_url: str | None, tenants: list[str]) -> list[IssuerConfig]:
+    """``{tenant}`` in AUTH_ISSUER / AUTH_JWKS_URL yields one issuer per AUTH_TENANTS entry."""
     templated = TENANT_PLACEHOLDER in issuer or TENANT_PLACEHOLDER in (jwks_url or "")
     if not templated:
         return [IssuerConfig(issuer, jwks_url)]
     if TENANT_PLACEHOLDER not in issuer:
-        raise ValueError("TAPIS_JWKS_URL uses {tenant} but TAPIS_ISSUER does not.")
+        raise ValueError("AUTH_JWKS_URL uses {tenant} but AUTH_ISSUER does not.")
     if not tenants:
-        raise ValueError("TAPIS_ISSUER uses {tenant} but TAPIS_TENANT_ID lists no tenants.")
+        raise ValueError("AUTH_ISSUER uses {tenant} but AUTH_TENANTS lists no tenants.")
     return [
         IssuerConfig(
             issuer.replace(TENANT_PLACEHOLDER, t),
@@ -112,6 +111,7 @@ def resolve_auth(s: Any) -> AuthConfig:
         anonymous_user=s.auth_anonymous_user,
     )
 
+    tenants = split_list(s.auth_tenants)
     if preset == "none":
         configured = [
             name
@@ -119,8 +119,7 @@ def resolve_auth(s: Any) -> AuthConfig:
                 ("AUTH_ISSUER", s.auth_issuer),
                 ("AUTH_JWKS_URL", s.auth_jwks_url),
                 ("AUTH_ISSUERS", s.auth_issuers),
-                ("TAPIS_ISSUER", s.tapis_issuer),
-                ("TAPIS_JWKS_URL", s.tapis_jwks_url),
+                ("AUTH_TENANTS", tenants),
             )
             if value
         ]
@@ -129,18 +128,17 @@ def resolve_auth(s: Any) -> AuthConfig:
             # forgotten AUTH_PRESET, which would otherwise expose the service.
             raise ValueError(
                 f"AUTH_PRESET is 'none' (authentication disabled) but {', '.join(configured)} "
-                "is set. Set AUTH_PRESET=tapis or AUTH_PRESET=oidc to enable authentication, "
-                "or remove the issuer settings to run without it."
+                "is set. Set AUTH_PRESET=oidc or AUTH_PRESET=tapis to enable authentication, "
+                "or remove those settings to run without it."
             )
         return AuthConfig(preset="none", **base)
 
-    tenants = split_list(s.tapis_tenant_id)
     if preset == "tapis":
         defaults = dict(
             headers=("X-Tapis-Token",),
             username_claims=("tapis/username", "sub"),
             tenant_claim="tapis/tenant_id",
-            required_claims={"tapis/token_type": "access", **({"tapis/tenant_id": tuple(tenants)} if tenants else {})},
+            required_claims={"tapis/token_type": "access"},
         )
     else:
         defaults = dict(
@@ -150,26 +148,25 @@ def resolve_auth(s: Any) -> AuthConfig:
             required_claims={},
         )
 
-    explicit = [IssuerConfig(i.issuer, i.jwks_url, i.audience) for i in s.auth_issuers]
+    issuers = [IssuerConfig(i.issuer, i.jwks_url, i.audience) for i in s.auth_issuers]
     if s.auth_issuer:
-        explicit.append(IssuerConfig(s.auth_issuer, s.auth_jwks_url))
+        issuers += _expand_issuer(s.auth_issuer, s.auth_jwks_url, tenants)
     elif s.auth_jwks_url:
         raise ValueError("AUTH_JWKS_URL is set without AUTH_ISSUER.")
-    issuers = explicit or (
-        _tapis_issuers(s.tapis_issuer, s.tapis_jwks_url, tenants) if preset == "tapis" else []
-    )
     if not issuers:
-        hint = "TAPIS_ISSUER (or AUTH_ISSUER / AUTH_ISSUERS)" if preset == "tapis" else "AUTH_ISSUER or AUTH_ISSUERS"
-        raise ValueError(f"AUTH_PRESET={preset} needs at least one issuer: set {hint}.")
+        raise ValueError(f"AUTH_PRESET={preset} needs at least one issuer: set AUTH_ISSUER or AUTH_ISSUERS.")
     seen: set[str] = set()
     for item in issuers:
         if item.issuer in seen:
             raise ValueError(f"Issuer {item.issuer!r} is configured more than once.")
         seen.add(item.issuer)
 
-    if preset == "tapis" and s.auth_required_claims is None and not tenants:
+    tenant_claim = s.auth_tenant_claim or defaults["tenant_claim"]
+    if tenants and not tenant_claim:
+        raise ValueError("AUTH_TENANTS is set but there is no tenant claim: set AUTH_TENANT_CLAIM.")
+    if preset == "tapis" and not tenants:
         raise ValueError(
-            "AUTH_PRESET=tapis needs TAPIS_TENANT_ID (comma list); otherwise tokens from "
+            "AUTH_PRESET=tapis needs AUTH_TENANTS (comma list); otherwise tokens from "
             "any tenant would be accepted."
         )
 
@@ -186,8 +183,10 @@ def resolve_auth(s: Any) -> AuthConfig:
     required = (
         _required_claims(s.auth_required_claims)
         if s.auth_required_claims is not None
-        else defaults["required_claims"]
+        else dict(defaults["required_claims"])
     )
+    if tenants:
+        required.setdefault(tenant_claim, tuple(tenants))
     return AuthConfig(
         preset=preset,
         issuers=tuple(issuers),
@@ -195,7 +194,7 @@ def resolve_auth(s: Any) -> AuthConfig:
         algorithms=algorithms,
         audience=s.auth_audience,
         username_claims=username,
-        tenant_claim=s.auth_tenant_claim or defaults["tenant_claim"],
+        tenant_claim=tenant_claim,
         required_claims=required,
         **base,
     )

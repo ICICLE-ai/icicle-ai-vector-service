@@ -49,11 +49,11 @@ cp .env.example .env
 ```bash
 QDRANT_URL=http://host.docker.internal:6333
 
-# Tapis (ICICLE AI)
+# Example: Tapis (ICICLE AI). Use your own identity provider's values.
 AUTH_PRESET=tapis
-TAPIS_ISSUER=https://icicleai.tapis.io/v3/tokens
-TAPIS_JWKS_URL=<the JWKS URL your Tapis tenant publishes>
-TAPIS_TENANT_ID=icicleai
+AUTH_ISSUER=https://icicleai.tapis.io/v3/tokens
+AUTH_JWKS_URL=<the JWKS URL your Tapis tenant publishes>
+AUTH_TENANTS=icicleai
 ```
 
 Any OpenID Connect provider works the same way (`AUTH_PRESET=oidc` plus `AUTH_ISSUER`). With no `AUTH_PRESET` the service runs **without authentication** and logs a warning; use that only on a trusted network. Every variable is listed in [docs/configuration.md](docs/configuration.md).
@@ -115,7 +115,7 @@ Authentication is vendor-neutral and set entirely through environment variables:
 |---|---|---|
 | `none` *(default)* | Local development, trusted networks | Nothing. Every request acts as `AUTH_ANONYMOUS_USER`, and a warning is logged at startup |
 | `oidc` | Keycloak, Auth0, Entra ID, Okta, Google, … | `AUTH_ISSUER` (keys found by OIDC discovery), usually `AUTH_AUDIENCE` |
-| `tapis` | Tapis tenants | `TAPIS_ISSUER`, `TAPIS_JWKS_URL`, `TAPIS_TENANT_ID` |
+| `tapis` | Tapis tenants | `AUTH_ISSUER`, `AUTH_JWKS_URL`, `AUTH_TENANTS` |
 
 - Several issuers can be accepted at once with `AUTH_ISSUERS`.
 - Headers, claims, audience and algorithms can each be overridden with `AUTH_*` variables.
@@ -219,7 +219,7 @@ curl -s -X DELETE "localhost:8000/v2/collections?confirm=true" -H "X-Tapis-Token
 ## How to deploy on Tapis (or anywhere)
 
 1. Use the published image `ghcr.io/icicle-ai/icicle-ai-vector-service:<version>`.
-2. Set the environment variables from `.env.example` on the pod. For Tapis that means `AUTH_PRESET=tapis` plus `TAPIS_ISSUER`, `TAPIS_JWKS_URL` and `TAPIS_TENANT_ID`. Pods upgraded from v1 **must add `AUTH_PRESET=tapis`**. Otherwise startup refuses to run, rather than starting without authentication.
+2. Set the environment variables from `.env.example` on the pod. For Tapis that means `AUTH_PRESET=tapis` plus `AUTH_ISSUER`, `AUTH_JWKS_URL` and `AUTH_TENANTS`. Pods upgraded from v1 **must rename** `TAPIS_ISSUER` → `AUTH_ISSUER`, `TAPIS_JWKS_URL` → `AUTH_JWKS_URL`, `TAPIS_TENANT_ID` → `AUTH_TENANTS` and add `AUTH_PRESET=tapis`. Startup refuses to run while an old name is set, rather than starting without authentication.
 3. Restart. The pod is ready when `/readyz` returns `200`.
 
 Sizing (workers, CPU pool, memory), logging and upgrade notes are in [docs/operations.md](docs/operations.md).

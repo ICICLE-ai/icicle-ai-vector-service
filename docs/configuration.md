@@ -14,7 +14,7 @@ Lists and objects are JSON (`["a","b"]`, `{"k":"v"}`). Empty values (`KEY=`) mea
 |---|---|
 | Always | `QDRANT_URL` |
 | No auth (default, trusted networks only) | nothing else — `AUTH_PRESET` defaults to `none` |
-| Tapis | `AUTH_PRESET=tapis`, `TAPIS_ISSUER`, `TAPIS_TENANT_ID`, and `TAPIS_JWKS_URL` unless the issuer serves OIDC discovery |
+| Tapis | `AUTH_PRESET=tapis`, `AUTH_ISSUER`, `AUTH_TENANTS`, and `AUTH_JWKS_URL` unless the issuer serves OIDC discovery |
 | Any OIDC provider | `AUTH_PRESET=oidc`, `AUTH_ISSUER` (or `AUTH_ISSUERS`); `AUTH_AUDIENCE` recommended |
 
 Everything else is optional and has a default.
@@ -37,27 +37,26 @@ only fill in defaults; any explicit `AUTH_*` value overrides them.
 | Variable | `none` | `oidc` default | `tapis` default | Notes |
 |---|---|---|---|---|
 | `AUTH_PRESET` | **default** | | | `none`, `oidc` or `tapis` |
-| `AUTH_ISSUER` | must be unset | required (or `AUTH_ISSUERS`) | from `TAPIS_ISSUER` | Exact `iss` value |
-| `AUTH_JWKS_URL` | | discovered | from `TAPIS_JWKS_URL` | Omit to use `{issuer}/.well-known/openid-configuration` |
+| `AUTH_ISSUER` | must be unset | required (or `AUTH_ISSUERS`) | required (or `AUTH_ISSUERS`) | Exact `iss` value; `{tenant}` expands to one issuer per `AUTH_TENANTS` entry |
+| `AUTH_JWKS_URL` | must be unset | discovered | discovered | Omit to use `{issuer}/.well-known/openid-configuration`; `{tenant}` allowed |
 | `AUTH_ISSUERS` | | | | JSON list `[{"issuer", "jwks_url"?, "audience"?}]`, merged with `AUTH_ISSUER` |
 | `AUTH_HEADERS` | | `Authorization` | `X-Tapis-Token` | Comma list, read in order; `Authorization` strips `Bearer ` |
 | `AUTH_AUDIENCE` | | unset | unset | `aud` is checked only when set (per-issuer `audience` wins) |
 | `AUTH_ALGORITHMS` | | `RS256` | `RS256` | Comma list; asymmetric only (`none` and `HS*` are refused) |
 | `AUTH_USERNAME_CLAIM` | | `preferred_username,sub` | `tapis/username,sub` | First present claim wins |
-| `AUTH_TENANT_CLAIM` | | unset | `tapis/tenant_id` | Required-claim failures on it answer `403` |
-| `AUTH_REQUIRED_CLAIMS` | | `{}` | `{"tapis/token_type":"access","tapis/tenant_id":[TAPIS_TENANT_ID…]}` | JSON: claim → string (exact) or list (any of). Replaces the preset's map |
+| `AUTH_TENANT_CLAIM` | | unset | `tapis/tenant_id` | Claim that names the tenant (e.g. `tid`); a mismatch answers `403` |
+| `AUTH_TENANTS` | must be unset | optional | required | Comma list of accepted tenant-claim values. Needs a tenant claim |
+| `AUTH_REQUIRED_CLAIMS` | | `{}` | `{"tapis/token_type":"access"}` | JSON: claim → string (exact) or list (any of). Replaces the preset's map; `AUTH_TENANTS` is added unless the map names the tenant claim |
 | `AUTH_LEEWAY_SECONDS` | | `30` | `30` | Clock skew on `exp`/`nbf` |
 | `AUTH_JWKS_CACHE_SECONDS` | | `300` | `300` | Key cache lifetime per issuer |
 | `AUTH_JWKS_MIN_REFRESH_SECONDS` | | `30` | `30` | Minimum gap between refetches on an unknown `kid` |
 | `AUTH_HTTP_TIMEOUT_SECONDS` | | `5` | `5` | Discovery and JWKS fetches |
 | `AUTH_ANONYMOUS_USER` | `anonymous` | | | Identity every request uses in `none` mode |
-| `TAPIS_ISSUER` | must be unset | | required | `{tenant}` expands to one issuer per tenant |
-| `TAPIS_JWKS_URL` | must be unset | | optional | `{tenant}` allowed |
-| `TAPIS_TENANT_ID` | | | required | Comma list of accepted tenants |
 
 **Fail-closed rules (startup errors):** a JWT preset with no issuer; `AUTH_PRESET=none`
 while any issuer variable is set (a forgotten preset must not expose the service);
-`tapis` without `TAPIS_TENANT_ID`; unsafe algorithms; duplicate issuers; discovery
+`tapis` without `AUTH_TENANTS`; `AUTH_TENANTS` without a tenant claim; a retired
+v1 variable (`TAPIS_ISSUER`, `TAPIS_JWKS_URL`, `TAPIS_TENANT_ID`) still set; unsafe algorithms; duplicate issuers; discovery
 that fails or returns a different `issuer` than configured.
 
 ### How a request is checked
@@ -92,11 +91,11 @@ event loop.
 Examples (also in `.env.example`):
 
 ```bash
-# ICICLE AI / Tapis
+# Tapis (e.g. ICICLE AI)
 AUTH_PRESET=tapis
-TAPIS_ISSUER=https://icicleai.tapis.io/v3/tokens
-TAPIS_JWKS_URL=<your tenant's JWKS URL>
-TAPIS_TENANT_ID=icicleai
+AUTH_ISSUER=https://icicleai.tapis.io/v3/tokens
+AUTH_JWKS_URL=<your tenant's JWKS URL>
+AUTH_TENANTS=icicleai
 
 # Keycloak
 AUTH_PRESET=oidc
@@ -170,6 +169,6 @@ Sizing guidance is in [operations.md](operations.md#sizing).
 ## Removed in v2
 
 `RERANK_THREADS` (use `ONNX_THREADS`) and `RERANK_MAX_LENGTH` (the ONNX tokenizer
-truncates to the model's limit) are ignored if still set. The `TAPIS_*` variables
-keep their meaning but now need `AUTH_PRESET=tapis`: v1 pods must add it, or startup
-stops rather than run unauthenticated.
+truncates to the model's limit) are ignored if still set. The v1 auth variables are retired, and startup refuses
+to run while one is set: rename `TAPIS_ISSUER` → `AUTH_ISSUER`, `TAPIS_JWKS_URL` →
+`AUTH_JWKS_URL`, `TAPIS_TENANT_ID` → `AUTH_TENANTS`, and add `AUTH_PRESET=tapis`.

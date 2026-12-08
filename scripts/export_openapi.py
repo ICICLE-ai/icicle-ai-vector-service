@@ -28,11 +28,11 @@ SERVERS = [
 _BASELINE = {
     "QDRANT_URL": "http://localhost:6333",
     "AUTH_PRESET": "tapis",
-    "TAPIS_ISSUER": "https://icicleai.tapis.io/v3/tokens",
-    "TAPIS_JWKS_URL": "https://issuer.example.org/jwks.json",
-    "TAPIS_TENANT_ID": "icicleai",
+    "AUTH_ISSUER": "https://issuer.example.org",
+    "AUTH_JWKS_URL": "https://issuer.example.org/jwks.json",
+    "AUTH_TENANTS": "example",
 }
-_OVERRIDABLE = ("AUTH_", "TAPIS_", "SHARED_", "RERANK_", "MAX_", "SPARSE_")
+_OVERRIDABLE = ("AUTH_", "SHARED_", "RERANK_", "MAX_", "SPARSE_")
 
 
 def build() -> dict:

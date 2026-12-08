@@ -25,7 +25,7 @@ from src.app.core.security import (
     UserContext,
     build_dependency,
 )
-from src.app.core.settings import Settings
+from src.app.core.settings import RETIRED_ENV, Settings
 
 A = "https://idp-a.example.org"
 B = "https://idp-b.example.org"
@@ -60,7 +60,7 @@ def mint(key=KEY_A, kid="a1", iss=A, alg="RS256", **claims):
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
     for name in list(os.environ):
-        if name.startswith(("AUTH_", "TAPIS_")):
+        if name.startswith("AUTH_") or name in RETIRED_ENV:
             monkeypatch.delenv(name)
 
 
@@ -93,8 +93,8 @@ class TestPresetsAndOverrides:
         assert cfg.required_claims == {} and cfg.tenant_claim is None
         assert cfg.issuers[0].jwks_url is None  # discovered at startup
 
-    def test_tapis_defaults_from_tapis_variables(self):
-        cfg = config(auth_preset="tapis", tapis_issuer=A, tapis_jwks_url=f"{A}/jwks", tapis_tenant_id="icicleai, tacc")
+    def test_tapis_defaults(self):
+        cfg = config(auth_preset="tapis", auth_issuer=A, auth_jwks_url=f"{A}/jwks", auth_tenants="icicleai, tacc")
         assert cfg.headers == ("X-Tapis-Token",)
         assert cfg.tenant_claim == "tapis/tenant_id"
         assert cfg.required_claims == {"tapis/token_type": "access", "tapis/tenant_id": ("icicleai", "tacc")}
@@ -103,9 +103,9 @@ class TestPresetsAndOverrides:
     def test_tenant_placeholder_expands_to_one_issuer_per_tenant(self):
         cfg = config(
             auth_preset="tapis",
-            tapis_issuer="https://{tenant}.tapis.io/v3/tokens",
-            tapis_jwks_url="https://{tenant}.tapis.io/v3/jwks",
-            tapis_tenant_id="icicleai,tacc",
+            auth_issuer="https://{tenant}.tapis.io/v3/tokens",
+            auth_jwks_url="https://{tenant}.tapis.io/v3/jwks",
+            auth_tenants="icicleai,tacc",
         )
         assert [(i.issuer, i.jwks_url) for i in cfg.issuers] == [
             ("https://icicleai.tapis.io/v3/tokens", "https://icicleai.tapis.io/v3/jwks"),
@@ -115,8 +115,7 @@ class TestPresetsAndOverrides:
     def test_explicit_values_override_the_preset(self):
         cfg = config(
             auth_preset="tapis",
-            tapis_issuer="https://ignored",
-            tapis_tenant_id="icicleai",
+            auth_tenants="icicleai",
             auth_issuer=A,
             auth_jwks_url=f"{A}/jwks",
             auth_headers="X-Api-Token, Authorization",
@@ -130,7 +129,7 @@ class TestPresetsAndOverrides:
         assert cfg.headers == ("X-Api-Token", "Authorization")
         assert cfg.username_claims == ("email", "sub")
         assert cfg.tenant_claim == "org"
-        assert cfg.required_claims == {"org": ("x", "y"), "scope": "vectors"}
+        assert cfg.required_claims == {"org": ("x", "y"), "scope": "vectors"}  # explicit map wins over AUTH_TENANTS
         assert cfg.algorithms == ("RS256", "ES256") and cfg.audience == "vector-service"
 
     def test_single_and_list_issuers_merge(self):
@@ -149,13 +148,15 @@ class TestPresetsAndOverrides:
         "env,message",
         [
             ({"auth_preset": "oidc"}, "needs at least one issuer"),
-            ({"auth_preset": "tapis", "tapis_tenant_id": "x"}, "needs at least one issuer"),
-            ({"auth_preset": "tapis", "tapis_issuer": A}, "needs TAPIS_TENANT_ID"),
+            ({"auth_preset": "tapis", "auth_tenants": "x"}, "needs at least one issuer"),
+            ({"auth_preset": "tapis", "auth_issuer": A}, "needs AUTH_TENANTS"),
+            ({"auth_preset": "oidc", "auth_issuer": A, "auth_tenants": "x"}, "set AUTH_TENANT_CLAIM"),
+            ({"auth_preset": "oidc", "auth_issuer": A, "auth_jwks_url": "https://{tenant}/k"}, "AUTH_ISSUER does not"),
             ({"auth_preset": "oidc", "auth_jwks_url": "https://j"}, "without AUTH_ISSUER"),
             ({"auth_preset": "oidc", "auth_issuer": A, "auth_algorithms": "none"}, "only asymmetric"),
             ({"auth_preset": "oidc", "auth_issuer": A, "auth_algorithms": "RS256,HS256"}, "only asymmetric"),
             ({"auth_preset": "oidc", "auth_issuer": A, "auth_issuers": [{"issuer": A}]}, "more than once"),
-            ({"auth_preset": "tapis", "tapis_issuer": "https://{tenant}/t"}, "lists no tenants"),
+            ({"auth_preset": "oidc", "auth_issuer": "https://{tenant}/t"}, "lists no tenants"),
             ({"auth_preset": "oidc", "auth_issuer": A, "auth_issuers": [{"issuer": B, "typo": 1}]}, "Extra inputs"),
         ],
     )
@@ -163,10 +164,22 @@ class TestPresetsAndOverrides:
         with pytest.raises(ValidationError, match=message):
             config(**env)
 
-    @pytest.mark.parametrize("var", ["auth_issuer", "tapis_issuer", "tapis_jwks_url"])
+    @pytest.mark.parametrize("var", ["auth_issuer", "auth_jwks_url", "auth_tenants"])
     def test_none_with_issuer_settings_fails_closed(self, var):
         with pytest.raises(ValidationError, match="authentication disabled"):
             config(**{var: A})
+
+
+    def test_tenants_work_with_any_tenant_claim(self):
+        cfg = config(auth_preset="oidc", auth_issuer=A, auth_tenant_claim="tid", auth_tenants="t1,t2",
+                     auth_required_claims={"scope": "vectors"})
+        assert cfg.required_claims == {"scope": "vectors", "tid": ("t1", "t2")}
+
+    @pytest.mark.parametrize("old", sorted(RETIRED_ENV))
+    def test_retired_variables_fail_startup(self, monkeypatch, old):
+        monkeypatch.setenv(old, "x")
+        with pytest.raises(ValidationError, match=f"{old} -> {RETIRED_ENV[old]}"):
+            config()
 
 
 class TestStartup:
@@ -271,7 +284,7 @@ class TestAudienceAndClaims:
     @pytest.fixture
     def tapis(self):
         idp = FakeIdP({f"{A}/jwks": {"keys": [jwk(KEY_A, "a1")]}})
-        cfg = config(auth_preset="tapis", tapis_issuer=A, tapis_jwks_url=f"{A}/jwks", tapis_tenant_id="icicleai,tacc")
+        cfg = config(auth_preset="tapis", auth_issuer=A, auth_jwks_url=f"{A}/jwks", auth_tenants="icicleai,tacc")
         return authenticator(cfg, idp)
 
     def tapis_token(self, **claims):
@@ -382,7 +395,7 @@ class TestHttp:
 
     async def test_wrong_tenant_is_403_over_http(self):
         idp = FakeIdP({f"{A}/jwks": {"keys": [jwk(KEY_A, "a1")]}})
-        cfg = config(auth_preset="tapis", tapis_issuer=A, tapis_jwks_url=f"{A}/jwks", tapis_tenant_id="icicleai")
+        cfg = config(auth_preset="tapis", auth_issuer=A, auth_jwks_url=f"{A}/jwks", auth_tenants="icicleai")
         token = mint(**{"tapis/username": "a", "tapis/tenant_id": "other", "tapis/token_type": "access"})
         response = await self.call(cfg, authenticator(cfg, idp), {"X-Tapis-Token": token})
         assert response.status_code == 403 and response.json()["code"] == "forbidden"

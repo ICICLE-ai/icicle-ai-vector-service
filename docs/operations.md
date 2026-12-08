@@ -102,13 +102,14 @@ Shared-collection points also record `updated_by`.
 
 ## Upgrading from v1.x
 
-1. **Add `AUTH_PRESET=tapis` to the pod before deploying.** v2 never infers the
-   auth mode; with your existing `TAPIS_*` variables and no preset, startup stops
-   with an error instead of running unauthenticated. `TAPIS_ISSUER`,
-   `TAPIS_JWKS_URL` and `TAPIS_TENANT_ID` keep their meaning. The Tapis preset
-   reads only `X-Tapis-Token`; add `AUTH_HEADERS=X-Tapis-Token,Authorization` to
-   also accept Bearer tokens. `RERANK_THREADS`/`RERANK_MAX_LENGTH` are ignored;
-   legacy model names map to their ONNX equivalents.
+1. **Update the pod's auth variables before deploying.** Rename `TAPIS_ISSUER` →
+   `AUTH_ISSUER`, `TAPIS_JWKS_URL` → `AUTH_JWKS_URL`, `TAPIS_TENANT_ID` →
+   `AUTH_TENANTS`, and add `AUTH_PRESET=tapis`. v2 never infers the auth mode, and
+   it refuses to start while an old name is set, so a missed rename cannot run the
+   service unauthenticated. The Tapis preset reads only `X-Tapis-Token`; add
+   `AUTH_HEADERS=X-Tapis-Token,Authorization` to also accept Bearer tokens.
+   `RERANK_THREADS`/`RERANK_MAX_LENGTH` are ignored; legacy model names map to
+   their ONNX equivalents.
 2. If `RERANK_MODEL=bge-reranker-base` was set, it now resolves to
    `BAAI/bge-reranker-base` on ONNX; consider the much faster default MiniLM for
    English corpora.
