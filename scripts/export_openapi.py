@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate ``openapi.json`` from the app.
 
-The spec is built from the default configuration (Tapis preset, no shared
+The spec is built from a fixed baseline (Tapis preset, no shared
 collections), ignoring any local ``.env``, so it is identical on every machine.
 Security schemes come from ``AUTH_HEADERS`` via the auth dependency.
 
@@ -27,9 +27,10 @@ SERVERS = [
 
 _BASELINE = {
     "QDRANT_URL": "http://localhost:6333",
-    "AUTH_ISSUER": "https://icicleai.tapis.io/v3/tokens",
-    "AUTH_JWKS_URL": "https://issuer.example.org/jwks.json",
-    "AUTH_ALLOWED_TENANTS": '["icicleai"]',
+    "AUTH_PRESET": "tapis",
+    "TAPIS_ISSUER": "https://icicleai.tapis.io/v3/tokens",
+    "TAPIS_JWKS_URL": "https://issuer.example.org/jwks.json",
+    "TAPIS_TENANT_ID": "icicleai",
 }
 _OVERRIDABLE = ("AUTH_", "TAPIS_", "SHARED_", "RERANK_", "MAX_", "SPARSE_")
 

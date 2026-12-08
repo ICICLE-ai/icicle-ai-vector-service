@@ -31,7 +31,8 @@ class Owner:
 
     @classmethod
     def from_context(cls, context: Any) -> "Owner":
-        return cls(username=context.username, tenant_id=context.tenant_id)
+        """Namespaces are per (tenant, username); without a tenant claim the issuer is the tenant."""
+        return cls(username=context.username, tenant_id=context.tenant or context.issuer)
 
     @property
     def namespace(self) -> str:

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from ... import __version__
 from ...rerankers import is_available
 from ...schemas.v2.collections import (
+    AuthInfo,
     Capabilities,
     Limits,
     RerankMethodInfo,
@@ -20,6 +21,7 @@ router = APIRouter(tags=["capabilities"])
 @router.get("/capabilities", response_model=Capabilities, summary="Search modes, rerankers, store features, limits")
 async def capabilities(svc: Services = Depends(get_services)) -> Capabilities:
     caps = svc.store.capabilities
+    auth = svc.settings.auth_config()
     text_ok = caps.sparse
     return Capabilities(
         api_version="v2",
@@ -66,4 +68,5 @@ async def capabilities(svc: Services = Depends(get_services)) -> Capabilities:
         rerank_allowed_models=svc.reranker.allowed_models,
         store=StoreInfo(**{k: getattr(caps, k) for k in StoreInfo.model_fields}),
         limits=Limits(max_vector_dim=svc.settings.max_vector_dim, max_batch=svc.settings.max_batch),
+        auth=AuthInfo(preset=auth.preset, headers=list(auth.headers)),
     )

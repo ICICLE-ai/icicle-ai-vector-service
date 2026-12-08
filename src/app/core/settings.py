@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import Field, PrivateAttr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ..domain.shared import SharedCollectionSpec, validate_catalog
+from .auth_config import AuthConfig, IssuerSpec, Preset, resolve_auth
 
 # Accepted for backward compatibility; each maps to the fastembed ONNX model id.
 RERANK_MODEL_ALIASES = {
@@ -25,43 +25,11 @@ def canonical_rerank_model(name: str) -> str:
     return RERANK_MODEL_ALIASES.get(name, name)
 
 
-@dataclass(frozen=True)
-class AuthConfig:
-    """Resolved token-validation rules (preset defaults + explicit overrides)."""
-
-    issuer: str
-    jwks_url: str
-    audience: str | None
-    headers: tuple[str, ...]
-    algorithms: tuple[str, ...]
-    username_claims: tuple[str, ...]
-    tenant_claim: str | None
-    allowed_tenants: frozenset[str]
-    required_claims: dict[str, str]
-    leeway_seconds: int
-    jwks_cache_seconds: int
-
-
-_PRESETS: dict[str, dict] = {
-    "tapis": {
-        "headers": ("X-Tapis-Token", "Authorization"),
-        "username_claims": ("tapis/username", "sub"),
-        "tenant_claim": "tapis/tenant_id",
-        "required_claims": {"tapis/token_type": "access"},
-    },
-    "oidc": {
-        "headers": ("Authorization",),
-        "username_claims": ("sub",),
-        "tenant_claim": None,
-        "required_claims": {},
-    },
-}
-
-
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env", env_prefix="", extra="ignore", populate_by_name=True
     )
+    _auth: AuthConfig = PrivateAttr()
 
     # --- Vector store ---
     vector_store: Literal["qdrant"] = "qdrant"
@@ -77,23 +45,26 @@ class Settings(BaseSettings):
         None, description="HTTP-date sent as the Sunset header on /v1 responses."
     )
 
-    # --- Auth ---
-    auth_preset: Literal["tapis", "oidc"] = "tapis"
-    auth_issuer: str = Field(validation_alias=AliasChoices("AUTH_ISSUER", "TAPIS_ISSUER"))
-    auth_jwks_url: str = Field(
-        validation_alias=AliasChoices("AUTH_JWKS_URL", "TAPIS_JWKS_URL")
-    )
+    # --- Auth (see core/auth_config.py; AUTH_PRESET decides the mode) ---
+    auth_preset: Preset = "none"
+    auth_issuer: str | None = None
+    auth_jwks_url: str | None = None
+    auth_issuers: list[IssuerSpec] = []
     auth_audience: str | None = None
-    auth_headers: list[str] | None = None
-    auth_algorithms: list[str] = ["RS256"]
-    auth_username_claim: str | None = None
+    auth_headers: str | None = None  # comma list
+    auth_algorithms: str = "RS256"  # comma list
+    auth_username_claim: str | None = None  # comma list, first present wins
     auth_tenant_claim: str | None = None
-    auth_allowed_tenants: list[str] | None = None
-    auth_required_claims: dict[str, str] | None = None
+    auth_required_claims: dict[str, str | list[str]] | None = None
     auth_leeway_seconds: int = Field(30, ge=0)
-    auth_jwks_cache_seconds: int = Field(300, ge=0)
-    # Legacy single-tenant setting; folded into auth_allowed_tenants.
-    tapis_tenant_id: str | None = None
+    auth_jwks_cache_seconds: int = Field(300, ge=1)
+    auth_jwks_min_refresh_seconds: int = Field(30, ge=0)
+    auth_http_timeout_seconds: float = Field(5.0, gt=0)
+    auth_anonymous_user: str = Field("anonymous", min_length=1)
+    # Tapis preset inputs. {tenant} in the URLs expands to one issuer per tenant.
+    tapis_issuer: str | None = None
+    tapis_jwks_url: str | None = None
+    tapis_tenant_id: str | None = None  # comma list
 
     # --- Server / performance (0 = size automatically from the CPU limit) ---
     web_concurrency: int = Field(2, ge=1)
@@ -130,14 +101,15 @@ class Settings(BaseSettings):
     max_text_chars: int = Field(100_000, ge=1)
 
     @field_validator(
-        "qdrant_api_key", "auth_audience", "auth_username_claim", "auth_tenant_claim",
+        "qdrant_api_key", "auth_issuer", "auth_jwks_url", "auth_audience", "auth_headers",
+        "auth_username_claim", "auth_tenant_claim", "tapis_issuer", "tapis_jwks_url",
         "tapis_tenant_id", "v1_sunset", "shared_collections_file", mode="before",
     )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
 
-    @field_validator("qdrant_url", "auth_issuer", "auth_jwks_url")
+    @field_validator("qdrant_url")
     @classmethod
     def _required(cls, value: str) -> str:
         if not value.strip():
@@ -173,38 +145,11 @@ class Settings(BaseSettings):
                 name: SharedCollectionSpec.model_validate(spec) for name, spec in raw.items()
             }
         validate_catalog(self.shared_collections, self.max_vector_dim)
-        if self.auth_preset == "tapis" and not self.auth_config().allowed_tenants:
-            raise ValueError(
-                "The tapis auth preset needs AUTH_ALLOWED_TENANTS (or TAPIS_TENANT_ID); "
-                "otherwise tokens from any tenant would be accepted."
-            )
+        self._auth = resolve_auth(self)  # raises ValueError on misconfiguration
         return self
 
     def auth_config(self) -> AuthConfig:
-        preset = _PRESETS[self.auth_preset]
-        tenants = self.auth_allowed_tenants
-        if tenants is None:
-            tenants = [self.tapis_tenant_id] if self.tapis_tenant_id else []
-        username_claims = (
-            (self.auth_username_claim,) if self.auth_username_claim else preset["username_claims"]
-        )
-        return AuthConfig(
-            issuer=self.auth_issuer,
-            jwks_url=self.auth_jwks_url,
-            audience=self.auth_audience,
-            headers=tuple(self.auth_headers or preset["headers"]),
-            algorithms=tuple(self.auth_algorithms),
-            username_claims=username_claims,
-            tenant_claim=self.auth_tenant_claim or preset["tenant_claim"],
-            allowed_tenants=frozenset(tenants),
-            required_claims=dict(
-                preset["required_claims"]
-                if self.auth_required_claims is None
-                else self.auth_required_claims
-            ),
-            leeway_seconds=self.auth_leeway_seconds,
-            jwks_cache_seconds=self.auth_jwks_cache_seconds,
-        )
+        return self._auth
 
 
 settings = Settings()  # type: ignore[call-arg]

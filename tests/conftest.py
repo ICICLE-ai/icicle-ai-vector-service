@@ -18,6 +18,7 @@ import pytest
 import pytest_asyncio
 
 os.environ.setdefault("QDRANT_URL", "http://localhost:6333")
+os.environ.setdefault("AUTH_PRESET", "tapis")
 os.environ.setdefault("TAPIS_ISSUER", "https://example.tapis.io/v3/tokens")
 os.environ.setdefault("TAPIS_JWKS_URL", "https://example.tapis.io/jwks.json")
 os.environ.setdefault("TAPIS_TENANT_ID", "icicleai")
@@ -76,7 +77,7 @@ async def client(services: Services) -> Client:
     holder: dict[str, Client] = {}
 
     async def _user() -> UserContext:
-        return UserContext(username=holder["client"].username, tenant_id="icicleai", claims={})
+        return UserContext(username=holder["client"].username, issuer="test", tenant="icicleai")
 
     app.dependency_overrides[get_services] = lambda: services
     app.dependency_overrides[get_current_user] = _user

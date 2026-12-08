@@ -242,9 +242,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ]
       }
@@ -259,9 +256,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -364,9 +358,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -440,9 +431,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -513,9 +501,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -599,9 +584,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -704,9 +686,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -825,9 +804,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -921,9 +897,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1003,9 +976,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1117,9 +1087,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1258,9 +1225,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ]
       }
@@ -1308,9 +1272,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ]
       }
@@ -1325,9 +1286,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1384,9 +1342,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1453,9 +1408,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1514,9 +1466,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1596,9 +1545,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1649,9 +1595,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1697,9 +1640,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1747,9 +1687,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ],
         "parameters": [
@@ -1879,9 +1816,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ]
       }
@@ -1949,9 +1883,6 @@
         "security": [
           {
             "X-Tapis-Token": []
-          },
-          {
-            "BearerAuth": []
           }
         ]
       }
@@ -1959,6 +1890,33 @@
   },
   "components": {
     "schemas": {
+      "AuthInfo": {
+        "properties": {
+          "preset": {
+            "type": "string",
+            "enum": [
+              "none",
+              "oidc",
+              "tapis"
+            ],
+            "title": "Preset"
+          },
+          "headers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Headers",
+            "description": "Send the token in the first of these; Authorization takes 'Bearer <jwt>'."
+          }
+        },
+        "type": "object",
+        "required": [
+          "preset",
+          "headers"
+        ],
+        "title": "AuthInfo"
+      },
       "BulkDeleteRequest": {
         "properties": {
           "collection": {
@@ -2089,6 +2047,9 @@
           },
           "limits": {
             "$ref": "#/components/schemas/Limits"
+          },
+          "auth": {
+            "$ref": "#/components/schemas/AuthInfo"
           }
         },
         "type": "object",
@@ -2100,7 +2061,8 @@
           "rerank_default_model",
           "rerank_allowed_models",
           "store",
-          "limits"
+          "limits",
+          "auth"
         ],
         "title": "Capabilities"
       },
@@ -4697,10 +4659,6 @@
         "type": "apiKey",
         "in": "header",
         "name": "X-Tapis-Token"
-      },
-      "BearerAuth": {
-        "type": "http",
-        "scheme": "bearer"
       }
     }
   },

@@ -1,147 +1,407 @@
-"""Token validation with real RS256 tokens signed by a local key.
+"""JWT authentication, fully offline.
 
-The JWKS client is replaced by one that returns the local public key, so the
-whole decode path (signature, issuer, expiry, audience, tenant, claims) runs.
+Locally generated RSA keys sign real tokens; a fake identity provider serves
+JWKS and discovery documents and records every fetch, so "no HTTP call" is a
+checked fact rather than an assumption.
 """
 
+import json
+import os
 import time
-from dataclasses import replace
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import Depends, FastAPI
+from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
 
-from src.app.core import security
+from src.app.api import problems
 from src.app.core.errors import Forbidden, Unauthenticated
-from src.app.core.settings import Settings, settings
+from src.app.core.security import (
+    AuthStartupError,
+    Authenticator,
+    JwksCache,
+    UserContext,
+    build_dependency,
+)
+from src.app.core.settings import Settings
 
-KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-ISSUER = settings.auth_issuer
+A = "https://idp-a.example.org"
+B = "https://idp-b.example.org"
+KEY_A = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+KEY_B = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+def jwk(key, kid):
+    data = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
+    return {**data, "kid": kid, "use": "sig", "alg": "RS256"}
+
+
+class FakeIdP:
+    """Serves documents by URL and records every fetch."""
+
+    def __init__(self, documents=None):
+        self.documents = dict(documents or {})
+        self.calls: list[str] = []
+
+    def __call__(self, url, timeout):
+        self.calls.append(url)
+        if url not in self.documents:
+            raise ConnectionError(url)
+        return self.documents[url]
+
+
+def mint(key=KEY_A, kid="a1", iss=A, alg="RS256", **claims):
+    body = {"iss": iss, "sub": "alice", "exp": int(time.time()) + 300, **claims}
+    return jwt.encode({k: v for k, v in body.items() if v is not None}, key, algorithm=alg, headers={"kid": kid})
 
 
 @pytest.fixture(autouse=True)
-def local_jwks(monkeypatch):
-    class _Key:
-        key = KEY.public_key()
-
-    class _Client:
-        def get_signing_key_from_jwt(self, token):
-            return _Key()
-
-    monkeypatch.setattr(security, "_jwk_client", lambda url, lifespan: _Client())
+def clean_env(monkeypatch):
+    for name in list(os.environ):
+        if name.startswith(("AUTH_", "TAPIS_")):
+            monkeypatch.delenv(name)
 
 
-def mint(key=KEY, **claims) -> str:
-    body = {
-        "iss": ISSUER,
-        "exp": int(time.time()) + 300,
-        "tapis/username": "alice",
-        "tapis/tenant_id": "icicleai",
-        "tapis/token_type": "access",
-        "sub": "alice@icicleai",
-    }
-    body.update(claims)
-    return jwt.encode({k: v for k, v in body.items() if v is not None}, key, algorithm="RS256")
+def config(**env):
+    return Settings(_env_file=None, qdrant_url="http://q", **env).auth_config()
 
 
-def tapis():
-    return settings.auth_config()
+def authenticator(cfg, idp):
+    auth = Authenticator(cfg, fetch=idp)
+    auth.start_sync()
+    return auth
 
 
-class TestTapisPreset:
-    def test_valid_token(self):
-        user = security.user_from_claims(security.decode_token(mint(), tapis()), tapis())
-        assert (user.username, user.tenant_id) == ("alice", "icicleai")
+def two_issuer_idp():
+    return FakeIdP({f"{A}/jwks": {"keys": [jwk(KEY_A, "a1")]}, f"{B}/jwks": {"keys": [jwk(KEY_B, "b1")]}})
 
-    def test_falls_back_to_sub(self):
-        claims = security.decode_token(mint(**{"tapis/username": None}), tapis())
-        assert security.user_from_claims(claims, tapis()).username == "alice@icicleai"
 
-    def test_no_identity_is_refused(self):
-        claims = security.decode_token(mint(**{"tapis/username": None, "sub": None}), tapis())
+TWO_ISSUERS = [{"issuer": A, "jwks_url": f"{A}/jwks"}, {"issuer": B, "jwks_url": f"{B}/jwks"}]
+
+
+class TestPresetsAndOverrides:
+    def test_none_is_the_default(self):
+        cfg = config()
+        assert cfg.preset == "none" and not cfg.enabled
+
+    def test_oidc_defaults(self):
+        cfg = config(auth_preset="oidc", auth_issuer=A)
+        assert cfg.headers == ("Authorization",)
+        assert cfg.username_claims == ("preferred_username", "sub")
+        assert cfg.required_claims == {} and cfg.tenant_claim is None
+        assert cfg.issuers[0].jwks_url is None  # discovered at startup
+
+    def test_tapis_defaults_from_tapis_variables(self):
+        cfg = config(auth_preset="tapis", tapis_issuer=A, tapis_jwks_url=f"{A}/jwks", tapis_tenant_id="icicleai, tacc")
+        assert cfg.headers == ("X-Tapis-Token",)
+        assert cfg.tenant_claim == "tapis/tenant_id"
+        assert cfg.required_claims == {"tapis/token_type": "access", "tapis/tenant_id": ("icicleai", "tacc")}
+        assert [(i.issuer, i.jwks_url) for i in cfg.issuers] == [(A, f"{A}/jwks")]
+
+    def test_tenant_placeholder_expands_to_one_issuer_per_tenant(self):
+        cfg = config(
+            auth_preset="tapis",
+            tapis_issuer="https://{tenant}.tapis.io/v3/tokens",
+            tapis_jwks_url="https://{tenant}.tapis.io/v3/jwks",
+            tapis_tenant_id="icicleai,tacc",
+        )
+        assert [(i.issuer, i.jwks_url) for i in cfg.issuers] == [
+            ("https://icicleai.tapis.io/v3/tokens", "https://icicleai.tapis.io/v3/jwks"),
+            ("https://tacc.tapis.io/v3/tokens", "https://tacc.tapis.io/v3/jwks"),
+        ]
+
+    def test_explicit_values_override_the_preset(self):
+        cfg = config(
+            auth_preset="tapis",
+            tapis_issuer="https://ignored",
+            tapis_tenant_id="icicleai",
+            auth_issuer=A,
+            auth_jwks_url=f"{A}/jwks",
+            auth_headers="X-Api-Token, Authorization",
+            auth_username_claim="email,sub",
+            auth_tenant_claim="org",
+            auth_required_claims={"org": ["x", "y"], "scope": "vectors"},
+            auth_algorithms="RS256,ES256",
+            auth_audience="vector-service",
+        )
+        assert [i.issuer for i in cfg.issuers] == [A]
+        assert cfg.headers == ("X-Api-Token", "Authorization")
+        assert cfg.username_claims == ("email", "sub")
+        assert cfg.tenant_claim == "org"
+        assert cfg.required_claims == {"org": ("x", "y"), "scope": "vectors"}
+        assert cfg.algorithms == ("RS256", "ES256") and cfg.audience == "vector-service"
+
+    def test_single_and_list_issuers_merge(self):
+        cfg = config(auth_preset="oidc", auth_issuers=[{"issuer": B, "audience": "b"}], auth_issuer=A)
+        assert [(i.issuer, i.audience) for i in cfg.issuers] == [(B, "b"), (A, None)]
+
+    def test_issuer_list_from_the_environment(self, monkeypatch):
+        monkeypatch.setenv("AUTH_PRESET", "oidc")
+        monkeypatch.setenv("AUTH_ISSUERS", json.dumps(TWO_ISSUERS))
+        assert [i.issuer for i in Settings(_env_file=None, qdrant_url="http://q").auth_config().issuers] == [A, B]
+
+    def test_headers_accept_a_json_list_too(self):
+        assert config(auth_preset="oidc", auth_issuer=A, auth_headers='["X-T"]').headers == ("X-T",)
+
+    @pytest.mark.parametrize(
+        "env,message",
+        [
+            ({"auth_preset": "oidc"}, "needs at least one issuer"),
+            ({"auth_preset": "tapis", "tapis_tenant_id": "x"}, "needs at least one issuer"),
+            ({"auth_preset": "tapis", "tapis_issuer": A}, "needs TAPIS_TENANT_ID"),
+            ({"auth_preset": "oidc", "auth_jwks_url": "https://j"}, "without AUTH_ISSUER"),
+            ({"auth_preset": "oidc", "auth_issuer": A, "auth_algorithms": "none"}, "only asymmetric"),
+            ({"auth_preset": "oidc", "auth_issuer": A, "auth_algorithms": "RS256,HS256"}, "only asymmetric"),
+            ({"auth_preset": "oidc", "auth_issuer": A, "auth_issuers": [{"issuer": A}]}, "more than once"),
+            ({"auth_preset": "tapis", "tapis_issuer": "https://{tenant}/t"}, "lists no tenants"),
+            ({"auth_preset": "oidc", "auth_issuer": A, "auth_issuers": [{"issuer": B, "typo": 1}]}, "Extra inputs"),
+        ],
+    )
+    def test_misconfiguration_fails_at_startup(self, env, message):
+        with pytest.raises(ValidationError, match=message):
+            config(**env)
+
+    @pytest.mark.parametrize("var", ["auth_issuer", "tapis_issuer", "tapis_jwks_url"])
+    def test_none_with_issuer_settings_fails_closed(self, var):
+        with pytest.raises(ValidationError, match="authentication disabled"):
+            config(**{var: A})
+
+
+class TestStartup:
+    def test_discovery_supplies_the_jwks_url(self):
+        idp = FakeIdP({
+            f"{A}/.well-known/openid-configuration": {"issuer": A, "jwks_uri": f"{A}/certs"},
+            f"{A}/certs": {"keys": [jwk(KEY_A, "a1")]},
+        })
+        auth = authenticator(config(auth_preset="oidc", auth_issuer=A), idp)
+        assert auth.verify(mint()).username == "alice"
+        assert idp.calls == [f"{A}/.well-known/openid-configuration", f"{A}/certs"]
+
+    def test_discovery_issuer_mismatch_fails_startup(self):
+        idp = FakeIdP({f"{A}/.well-known/openid-configuration": {"issuer": "https://evil", "jwks_uri": "x"}})
+        with pytest.raises(AuthStartupError, match="must match exactly"):
+            authenticator(config(auth_preset="oidc", auth_issuer=A), idp)
+
+    def test_unreachable_discovery_fails_startup(self):
+        with pytest.raises(AuthStartupError, match="discovery failed"):
+            authenticator(config(auth_preset="oidc", auth_issuer=A), FakeIdP())
+
+    def test_explicit_jwks_url_skips_discovery_and_fetches_lazily(self):
+        idp = two_issuer_idp()
+        authenticator(config(auth_preset="oidc", auth_issuers=TWO_ISSUERS), idp)
+        assert idp.calls == []
+
+
+class TestVerification:
+    @pytest.fixture
+    def auth(self):
+        self.idp = two_issuer_idp()
+        return authenticator(config(auth_preset="oidc", auth_issuers=TWO_ISSUERS), self.idp)
+
+    def test_two_issuers_each_with_its_own_key(self, auth):
+        a = auth.verify(mint(KEY_A, "a1", A))
+        b = auth.verify(mint(KEY_B, "b1", B, preferred_username="bob"))
+        assert (a.username, a.issuer) == ("alice", A)
+        assert (b.username, b.issuer) == ("bob", B)
+
+    def test_a_key_from_the_other_issuer_is_rejected(self, auth):
         with pytest.raises(Unauthenticated):
-            security.user_from_claims(claims, tapis())
+            auth.verify(mint(KEY_B, "a1", A))
 
-    def test_expired(self):
-        with pytest.raises(Unauthenticated, match="expired"):
-            security.decode_token(mint(exp=int(time.time()) - 3600), tapis())
-
-    def test_leeway_accepts_slight_clock_skew(self):
-        security.decode_token(mint(exp=int(time.time()) - 5), tapis())
-
-    def test_wrong_issuer(self):
-        with pytest.raises(Unauthenticated, match="issuer"):
-            security.decode_token(mint(iss="https://evil"), tapis())
-
-    def test_bad_signature(self):
-        other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    def test_unknown_issuer_is_rejected_without_any_http_call(self, auth):
         with pytest.raises(Unauthenticated, match="could not be validated"):
-            security.decode_token(mint(key=other), tapis())
+            auth.verify(mint(iss="https://attacker.example", jku="https://attacker.example/jwks"))
+        assert self.idp.calls == []
 
-    def test_refresh_token_refused(self):
-        with pytest.raises(Unauthenticated, match="access tokens"):
-            security.decode_token(mint(**{"tapis/token_type": "refresh"}), tapis())
+    def test_expired(self, auth):
+        with pytest.raises(Unauthenticated, match="could not be validated"):
+            auth.verify(mint(exp=int(time.time()) - 3600))
 
-    def test_other_tenant_forbidden(self):
-        with pytest.raises(Forbidden, match="some-other-tenant"):
-            security.decode_token(mint(**{"tapis/tenant_id": "some-other-tenant"}), tapis())
+    def test_not_yet_valid(self, auth):
+        with pytest.raises(Unauthenticated):
+            auth.verify(mint(nbf=int(time.time()) + 3600))
 
-    def test_user_context_is_frozen(self):
-        user = security.user_from_claims(security.decode_token(mint(), tapis()), tapis())
+    def test_missing_exp(self, auth):
+        with pytest.raises(Unauthenticated):
+            auth.verify(mint(exp=None))
+
+    def test_hs256_is_never_accepted(self, auth):
+        """Shared-secret tokens are refused even if the kid and issuer look right."""
+        token = jwt.encode({"iss": A, "sub": "x", "exp": int(time.time()) + 60}, "a" * 32,
+                           algorithm="HS256", headers={"kid": "a1"})
+        with pytest.raises(Unauthenticated):
+            auth.verify(token)
+
+    def test_garbage(self, auth):
+        with pytest.raises(Unauthenticated):
+            auth.verify("not-a-jwt")
+
+    def test_context_hides_token_and_claims(self, auth):
+        token = mint()
+        user = auth.verify(token)
+        assert user.token == token and user.claims["sub"] == "alice"
+        assert token not in repr(user) and "claims" not in repr(user)
         with pytest.raises(Exception):
             user.username = "bob"
 
 
-class TestOidcPreset:
-    def cfg(self, **overrides):
-        base = Settings(auth_preset="oidc", auth_issuer=ISSUER, auth_jwks_url="https://x/j").auth_config()
-        return replace(base, **overrides)
+class TestAudienceAndClaims:
+    def test_audience_checked_only_when_configured(self):
+        idp = FakeIdP({f"{A}/jwks": {"keys": [jwk(KEY_A, "a1")]}})
+        open_ = authenticator(config(auth_preset="oidc", auth_issuer=A, auth_jwks_url=f"{A}/jwks"), idp)
+        open_.verify(mint(aud="anything"))
+        strict = authenticator(
+            config(auth_preset="oidc", auth_issuer=A, auth_jwks_url=f"{A}/jwks", auth_audience="vec"), idp
+        )
+        strict.verify(mint(aud="vec"))
+        with pytest.raises(Unauthenticated):
+            strict.verify(mint(aud="other"))
 
-    def test_defaults(self):
-        cfg = self.cfg()
-        assert cfg.headers == ("Authorization",)
-        assert cfg.username_claims == ("sub",)
-        assert cfg.tenant_claim is None and cfg.required_claims == {}
+    def test_per_issuer_audience_wins(self):
+        idp = FakeIdP({f"{A}/jwks": {"keys": [jwk(KEY_A, "a1")]}})
+        cfg = config(auth_preset="oidc", auth_audience="global",
+                     auth_issuers=[{"issuer": A, "jwks_url": f"{A}/jwks", "audience": "mine"}])
+        auth = authenticator(cfg, idp)
+        auth.verify(mint(aud="mine"))
+        with pytest.raises(Unauthenticated):
+            auth.verify(mint(aud="global"))
 
-    def test_tenant_defaults_to_issuer(self):
-        cfg = self.cfg()
-        user = security.user_from_claims(security.decode_token(mint(), cfg), cfg)
-        assert user.username == "alice@icicleai" and user.tenant_id == ISSUER
+    @pytest.fixture
+    def tapis(self):
+        idp = FakeIdP({f"{A}/jwks": {"keys": [jwk(KEY_A, "a1")]}})
+        cfg = config(auth_preset="tapis", tapis_issuer=A, tapis_jwks_url=f"{A}/jwks", tapis_tenant_id="icicleai,tacc")
+        return authenticator(cfg, idp)
 
-    def test_audience_is_enforced_when_configured(self):
-        cfg = self.cfg(audience="vector-service")
-        security.decode_token(mint(aud="vector-service"), cfg)
-        with pytest.raises(Unauthenticated, match="not issued for this service"):
-            security.decode_token(mint(aud="other"), cfg)
+    def tapis_token(self, **claims):
+        return mint(**{"tapis/username": "alice", "tapis/tenant_id": "icicleai", "tapis/token_type": "access", **claims})
+
+    def test_tapis_token_accepted(self, tapis):
+        user = tapis.verify(self.tapis_token())
+        assert (user.username, user.tenant) == ("alice", "icicleai")
+
+    def test_any_listed_tenant_is_accepted(self, tapis):
+        assert tapis.verify(self.tapis_token(**{"tapis/tenant_id": "tacc"})).tenant == "tacc"
+
+    def test_wrong_tenant_is_403(self, tapis):
+        with pytest.raises(Forbidden, match="tenant"):
+            tapis.verify(self.tapis_token(**{"tapis/tenant_id": "elsewhere"}))
+
+    def test_other_required_claim_is_generic_401(self, tapis):
+        with pytest.raises(Unauthenticated, match="could not be validated"):
+            tapis.verify(self.tapis_token(**{"tapis/token_type": "refresh"}))
+
+    def test_no_username_claim(self, tapis):
+        with pytest.raises(Unauthenticated):
+            tapis.verify(self.tapis_token(**{"tapis/username": None, "sub": None}))
 
 
-class TestSettingsResolution:
-    def test_legacy_tapis_names_still_work(self, monkeypatch):
-        monkeypatch.setenv("TAPIS_ISSUER", "https://legacy/issuer")
-        monkeypatch.setenv("TAPIS_JWKS_URL", "https://legacy/jwks")
-        monkeypatch.setenv("TAPIS_TENANT_ID", "legacy-tenant")
-        cfg = Settings().auth_config()
-        assert cfg.issuer == "https://legacy/issuer"
-        assert cfg.allowed_tenants == {"legacy-tenant"}
+class TestJwksCache:
+    def make(self, idp, now):
+        return JwksCache(f"{A}/jwks", ttl=300, min_refresh=30, timeout=1, fetch=idp, clock=lambda: now[0])
 
-    def test_explicit_auth_names_win(self, monkeypatch):
-        monkeypatch.setenv("AUTH_ISSUER", "https://new/issuer")
-        monkeypatch.setenv("AUTH_ALLOWED_TENANTS", '["a","b"]')
-        monkeypatch.setenv("AUTH_HEADERS", '["X-Api-Token"]')
-        cfg = Settings().auth_config()
-        assert cfg.issuer == "https://new/issuer"
-        assert cfg.allowed_tenants == {"a", "b"}
-        assert cfg.headers == ("X-Api-Token",)
+    def test_reuses_keys_within_ttl_and_refreshes_after(self):
+        idp, now = FakeIdP({f"{A}/jwks": {"keys": [jwk(KEY_A, "a1")]}}), [0.0]
+        cache = self.make(idp, now)
+        cache.get("a1")
+        cache.get("a1")
+        assert len(idp.calls) == 1
+        now[0] = 301
+        cache.get("a1")
+        assert len(idp.calls) == 2
+
+    def test_unknown_kid_refetches_once_per_interval(self):
+        idp, now = FakeIdP({f"{A}/jwks": {"keys": [jwk(KEY_A, "a1")]}}), [0.0]
+        cache = self.make(idp, now)
+        cache.get("a1")
+        now[0] = 31
+        idp.documents[f"{A}/jwks"] = {"keys": [jwk(KEY_A, "a1"), jwk(KEY_B, "rotated")]}
+        assert cache.get("rotated").key_id == "rotated"  # rotation picked up
+        for _ in range(5):  # forged kids cannot force more fetches
+            with pytest.raises(LookupError):
+                cache.get("forged")
+        assert len(idp.calls) == 2
+
+    def test_keeps_serving_cached_keys_when_the_idp_is_down(self):
+        idp, now = FakeIdP({f"{A}/jwks": {"keys": [jwk(KEY_A, "a1")]}}), [0.0]
+        cache = self.make(idp, now)
+        cache.get("a1")
+        idp.documents.clear()
+        now[0] = 400
+        assert cache.get("a1").key_id == "a1"
+
+    def test_token_without_kid_uses_the_only_key(self):
+        idp = FakeIdP({f"{A}/jwks": {"keys": [jwk(KEY_A, "a1")]}})
+        assert self.make(idp, [0.0]).get(None).key_id == "a1"
 
 
 class TestHttp:
-    """Without the test override, routes demand a token; headers are honoured in order."""
+    """Header order, Bearer stripping and none mode through a real FastAPI app."""
+
+    async def call(self, cfg, auth, headers):
+        app = FastAPI()
+        problems.install(app)
+        app.state.authenticator = auth
+        dependency = build_dependency(cfg)
+
+        @app.get("/me")
+        async def me(user: UserContext = Depends(dependency)):
+            return {"username": user.username, "issuer": user.issuer}
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+            return await client.get("/me", headers=headers)
 
     @pytest.fixture
-    async def http(self, services):
-        from contextlib import asynccontextmanager
+    def setup(self):
+        idp = two_issuer_idp()
+        cfg = config(auth_preset="oidc", auth_issuers=TWO_ISSUERS, auth_headers="X-Tapis-Token,Authorization")
+        return cfg, authenticator(cfg, idp)
 
-        from httpx import ASGITransport, AsyncClient
+    async def test_bearer_is_stripped(self, setup):
+        cfg, auth = setup
+        response = await self.call(cfg, auth, {"Authorization": f"Bearer {mint()}"})
+        assert response.json() == {"username": "alice", "issuer": A}
+
+    async def test_first_configured_header_wins(self, setup):
+        cfg, auth = setup
+        response = await self.call(
+            cfg, auth, {"X-Tapis-Token": mint(KEY_B, "b1", B), "Authorization": "Bearer garbage"}
+        )
+        assert response.json()["issuer"] == B
+
+    async def test_missing_token_lists_the_headers(self, setup):
+        cfg, auth = setup
+        response = await self.call(cfg, auth, {})
+        assert response.status_code == 401
+        assert "X-Tapis-Token" in response.json()["detail"] and "Bearer" in response.json()["detail"]
+
+    async def test_non_bearer_authorization_is_ignored(self, setup):
+        cfg, auth = setup
+        assert (await self.call(cfg, auth, {"Authorization": f"Basic {mint()}"})).status_code == 401
+
+    async def test_wrong_tenant_is_403_over_http(self):
+        idp = FakeIdP({f"{A}/jwks": {"keys": [jwk(KEY_A, "a1")]}})
+        cfg = config(auth_preset="tapis", tapis_issuer=A, tapis_jwks_url=f"{A}/jwks", tapis_tenant_id="icicleai")
+        token = mint(**{"tapis/username": "a", "tapis/tenant_id": "other", "tapis/token_type": "access"})
+        response = await self.call(cfg, authenticator(cfg, idp), {"X-Tapis-Token": token})
+        assert response.status_code == 403 and response.json()["code"] == "forbidden"
+
+    async def test_none_mode_needs_no_token(self):
+        cfg = config()
+        response = await self.call(cfg, None, {})
+        assert response.json() == {"username": "anonymous", "issuer": "none"}
+
+    async def test_none_mode_anonymous_name_is_configurable(self):
+        cfg = config(auth_anonymous_user="lab")
+        assert (await self.call(cfg, None, {})).json()["username"] == "lab"
+
+
+class TestServiceApp:
+    """The real app (tapis preset in the test env) still demands tokens."""
+
+    async def test_routes_require_a_token_and_probes_do_not(self, services):
+        from contextlib import asynccontextmanager
 
         from src.app.api.deps import get_services
         from src.app.main import app
@@ -154,36 +414,15 @@ class TestHttp:
             yield
 
         app.router.lifespan_context = _noop
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            yield client
-        app.dependency_overrides.clear()
-        app.router.lifespan_context = original
-
-    async def test_missing_token_is_401_naming_the_headers(self, http):
-        response = await http.get("/v2/collections")
-        assert response.status_code == 401
-        body = response.json()
-        assert body["code"] == "unauthenticated"
-        assert "X-Tapis-Token" in body["detail"] and "Bearer" in body["detail"]
-
-    async def test_v1_also_requires_a_token(self, http):
-        assert (await http.get("/v1/collections")).status_code == 401
-        assert (await http.get("/healthz")).status_code == 200
-        assert (await http.get("/v2/capabilities")).status_code == 200
-
-    async def test_custom_header(self, http):
-        response = await http.get("/v2/collections", headers={"X-Tapis-Token": mint()})
-        assert response.status_code == 200
-
-    async def test_bearer_header(self, http):
-        response = await http.get("/v2/collections", headers={"Authorization": f"Bearer {mint()}"})
-        assert response.status_code == 200
-
-    async def test_invalid_token_is_401(self, http):
-        response = await http.get("/v2/collections", headers={"X-Tapis-Token": "not-a-jwt"})
-        assert response.status_code == 401
-
-    async def test_openapi_declares_both_schemes(self, http):
-        schemes = (await http.get("/openapi.json")).json()["components"]["securitySchemes"]
-        assert schemes["X-Tapis-Token"]["in"] == "header"
-        assert schemes["BearerAuth"]["scheme"] == "bearer"
+        try:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client:
+                assert (await client.get("/v2/collections")).status_code == 401
+                assert (await client.get("/v1/collections")).status_code == 401
+                assert (await client.get("/healthz")).status_code == 200
+                caps = (await client.get("/v2/capabilities")).json()
+                assert caps["auth"] == {"preset": "tapis", "headers": ["X-Tapis-Token"]}
+                schemes = (await client.get("/openapi.json")).json()["components"]["securitySchemes"]
+                assert schemes == {"X-Tapis-Token": {"type": "apiKey", "in": "header", "name": "X-Tapis-Token"}}
+        finally:
+            app.dependency_overrides.clear()
+            app.router.lifespan_context = original

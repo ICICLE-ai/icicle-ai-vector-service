@@ -17,6 +17,7 @@ from .api.middleware import RequestContextMiddleware
 from .api.v1 import router as v1_router
 from .api.v2 import router as v2_router
 from .core.logging import configure_logging
+from .core.security import Authenticator, AuthStartupError
 from .core.settings import Settings, settings
 from .rerankers import is_available
 from .schemas.common import HealthResponse
@@ -71,11 +72,29 @@ async def startup(services: Services) -> None:
     logger.info("Ready: %s", describe(services))
 
 
+async def start_auth(app: FastAPI, config: Settings) -> None:
+    auth = config.auth_config()
+    if not auth.enabled:
+        logger.warning(
+            "AUTHENTICATION IS DISABLED (AUTH_PRESET=none): every request acts as user %r. "
+            "Never expose this deployment beyond a trusted network.",
+            auth.anonymous_user,
+        )
+        return
+    authenticator = Authenticator(auth)
+    try:
+        await authenticator.start()
+    except AuthStartupError as exc:
+        raise SystemExit(str(exc)) from exc
+    app.state.authenticator = authenticator
+
+
 def create_app(config: Settings = settings) -> FastAPI:
     configure_logging(config.log_level, config.log_format)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        await start_auth(app, config)
         services = build_services(config)
         app.state.services = services
         try:

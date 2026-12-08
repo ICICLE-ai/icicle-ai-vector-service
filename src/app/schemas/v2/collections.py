@@ -64,6 +64,11 @@ class Limits(BaseModel):
     max_fetch_k: int = 500
 
 
+class AuthInfo(BaseModel):
+    preset: Literal["none", "oidc", "tapis"]
+    headers: list[str] = Field(description="Send the token in the first of these; Authorization takes 'Bearer <jwt>'.")
+
+
 class Capabilities(BaseModel):
     api_version: str
     service_version: str
@@ -74,3 +79,4 @@ class Capabilities(BaseModel):
     rerank_allowed_models: list[str]
     store: StoreInfo
     limits: Limits
+    auth: AuthInfo

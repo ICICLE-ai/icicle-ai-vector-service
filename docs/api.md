@@ -7,7 +7,7 @@ is [`openapi.json`](../openapi.json).
 
 | Topic | Rule |
 |---|---|
-| Auth | JWT in one of the configured headers (default `X-Tapis-Token: <jwt>` or `Authorization: Bearer <jwt>`). Public: `/healthz`, `/readyz`, `/v2/capabilities`. |
+| Auth | JWT in the deployment's configured header (`X-Tapis-Token` with the Tapis preset, `Authorization: Bearer` with OIDC; `GET /v2/capabilities` → `auth.headers`). Public: `/healthz`, `/readyz`, `/v2/capabilities`. No auth at all when the deployment runs `AUTH_PRESET=none`. |
 | Bodies | JSON. Unknown fields are rejected (`422`), so typos surface. |
 | Vectors | Finite numbers only, length 1…`MAX_VECTOR_DIM`. |
 | Timestamps | RFC 3339 UTC, e.g. `2026-12-08T18:16:54.059Z`. Filters need an offset (`Z` or `+00:00`). |
@@ -173,8 +173,8 @@ Validation errors add `errors: [{loc, msg, type}]` and `detail` names the first 
 |---|---|---|
 | 400 | `confirmation_required` | `DELETE /v2/collections` without `confirm=true` |
 | 400 | `rerank_model_not_allowed` | model not in `RERANK_ALLOWED_MODELS` |
-| 401 | `unauthenticated` | missing, expired or invalid token |
-| 403 | `forbidden` | token from a tenant that is not allowed |
+| 401 | `unauthenticated` | missing token (message lists accepted headers); expired, invalid or unknown-issuer token (generic message) |
+| 403 | `forbidden` | token's tenant claim is not accepted |
 | 403 | `shared_read_only` | write to a shared collection without being an editor |
 | 403 | `shared_admin_only` | delete a whole shared collection (or `all`) without being an admin |
 | 404 | `collection_not_found` · `embedding_not_found` · `not_found` | also for other users' ids, so existence never leaks |

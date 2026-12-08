@@ -84,3 +84,31 @@ async def test_lifespan_builds_and_closes_services(monkeypatch, qdrant):
     async with app.router.lifespan_context(app):
         assert app.state.services.store is store
     assert closed == [True]
+
+
+async def test_none_mode_logs_a_loud_warning(caplog, monkeypatch):
+    from fastapi import FastAPI
+
+    from src.app.core.settings import Settings
+
+    for name in ("AUTH_PRESET", "TAPIS_ISSUER", "TAPIS_JWKS_URL", "TAPIS_TENANT_ID"):
+        monkeypatch.delenv(name, raising=False)
+    await main.start_auth(FastAPI(), Settings(_env_file=None))
+    assert "AUTHENTICATION IS DISABLED" in caplog.text
+
+
+async def test_failed_discovery_stops_startup(monkeypatch):
+    from fastapi import FastAPI
+
+    from src.app.core import security
+    from src.app.core.settings import Settings
+
+    def unreachable(url, timeout):
+        raise ConnectionError(url)
+
+    monkeypatch.setattr(security, "fetch_json", unreachable)
+    for name in ("TAPIS_ISSUER", "TAPIS_JWKS_URL", "TAPIS_TENANT_ID"):
+        monkeypatch.delenv(name, raising=False)
+    cfg = Settings(_env_file=None, auth_preset="oidc", auth_issuer="https://idp.example.org")
+    with pytest.raises(SystemExit, match="discovery failed"):
+        await main.start_auth(FastAPI(), cfg)

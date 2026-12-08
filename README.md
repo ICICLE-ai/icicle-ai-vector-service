@@ -40,7 +40,7 @@ You need Docker and an access token (for ICICLE AI, see [How to get your access 
 docker run -d --name qdrant -p 6333:6333 qdrant/qdrant
 ```
 
-**2. Configure.** Copy the template and fill in the four required values:
+**2. Configure.** Copy the template. Only `QDRANT_URL` is required; for auth, choose a preset:
 
 ```bash
 cp .env.example .env
@@ -48,12 +48,15 @@ cp .env.example .env
 
 ```bash
 QDRANT_URL=http://host.docker.internal:6333
-AUTH_ISSUER=https://icicleai.tapis.io/v3/tokens
-AUTH_JWKS_URL=<the JWKS URL your Tapis tenant publishes>
-AUTH_ALLOWED_TENANTS=["icicleai"]
+
+# Tapis (ICICLE AI)
+AUTH_PRESET=tapis
+TAPIS_ISSUER=https://icicleai.tapis.io/v3/tokens
+TAPIS_JWKS_URL=<the JWKS URL your Tapis tenant publishes>
+TAPIS_TENANT_ID=icicleai
 ```
 
-Every other setting has a sensible default. The full list is in [docs/configuration.md](docs/configuration.md).
+Any OpenID Connect provider works the same way (`AUTH_PRESET=oidc` plus `AUTH_ISSUER`). With no `AUTH_PRESET` the service runs **without authentication** and logs a warning; use that only on a trusted network. Every variable is listed in [docs/configuration.md](docs/configuration.md).
 
 **3. Run the service**
 
@@ -98,18 +101,33 @@ uvicorn src.app.main:app --reload     # reads .env from the working directory
 
 ## How to get your access token
 
-Every endpoint except `/healthz`, `/readyz` and `/v2/capabilities` needs a JWT. With the default configuration, send it as `X-Tapis-Token: <token>` or `Authorization: Bearer <token>`.
+Every endpoint except `/healthz`, `/readyz` and `/v2/capabilities` needs a JWT whenever auth is on. Send it in the header the deployment expects: `X-Tapis-Token: <token>` with the Tapis preset, or `Authorization: Bearer <token>` with OIDC. `GET /v2/capabilities` shows which.
 
 For ICICLE AI, log in to the [ICICLE AI Tapis UI](https://icicleai.tapis.io), click your username in the bottom-left corner, and select **Copy Access Token**.
 
 ![Getting your Tapis access token](docs/images/tapis-access-token.png)
 
-Other identity providers (Keycloak, Auth0, Entra and others) work through `AUTH_PRESET=oidc`; see [docs/configuration.md](docs/configuration.md#auth).
+## How to configure authentication
+
+Authentication is vendor-neutral and set entirely through environment variables:
+
+| `AUTH_PRESET` | For | You also set |
+|---|---|---|
+| `none` *(default)* | Local development, trusted networks | Nothing. Every request acts as `AUTH_ANONYMOUS_USER`, and a warning is logged at startup |
+| `oidc` | Keycloak, Auth0, Entra ID, Okta, Google, … | `AUTH_ISSUER` (keys found by OIDC discovery), usually `AUTH_AUDIENCE` |
+| `tapis` | Tapis tenants | `TAPIS_ISSUER`, `TAPIS_JWKS_URL`, `TAPIS_TENANT_ID` |
+
+- Several issuers can be accepted at once with `AUTH_ISSUERS`.
+- Headers, claims, audience and algorithms can each be overridden with `AUTH_*` variables.
+- Signing keys are cached per issuer and refreshed on key rotation.
+- Tokens from issuers that aren't configured are rejected without any network call.
+
+Full list, caching details and provider examples: [docs/configuration.md](docs/configuration.md#auth).
 
 | Problem | Status | `code` |
 |---|---|---|
 | No token | `401` | `unauthenticated` (the message lists the accepted headers) |
-| Expired, malformed or wrongly signed token | `401` | `unauthenticated` |
+| Expired, malformed, wrongly signed or unknown-issuer token | `401` | `unauthenticated` (generic message) |
 | Token from a tenant that isn't allowed | `403` | `forbidden` |
 
 ## How to add embeddings
@@ -201,7 +219,7 @@ curl -s -X DELETE "localhost:8000/v2/collections?confirm=true" -H "X-Tapis-Token
 ## How to deploy on Tapis (or anywhere)
 
 1. Use the published image `ghcr.io/icicle-ai/icicle-ai-vector-service:<version>`.
-2. Set the environment variables from `.env.example` on the pod. The v1 names `TAPIS_ISSUER`, `TAPIS_JWKS_URL` and `TAPIS_TENANT_ID` still work.
+2. Set the environment variables from `.env.example` on the pod. For Tapis that means `AUTH_PRESET=tapis` plus `TAPIS_ISSUER`, `TAPIS_JWKS_URL` and `TAPIS_TENANT_ID`. Pods upgraded from v1 **must add `AUTH_PRESET=tapis`**. Otherwise startup refuses to run, rather than starting without authentication.
 3. Restart. The pod is ready when `/readyz` returns `200`.
 
 Sizing (workers, CPU pool, memory), logging and upgrade notes are in [docs/operations.md](docs/operations.md).
@@ -249,7 +267,7 @@ More in [docs/architecture.md](docs/architecture.md).
 
 ## How user isolation works
 
-- **Identity comes only from the signed token.** A `user_id` sent in a request body is ignored.
+- **Identity comes only from the signed token**, verified against a configured issuer. A `user_id` sent in a request body is ignored.
 - **Personal collections are physically separate.** `alice` + `biology` is stored as `alice_<hash>__biology`. The hash covers both tenant and username, so two users can never share a collection.
 - **Every query is also pinned to the caller** (`user_id = caller`) as defence in depth. That rule is built in exactly one function, and caller filters can only narrow results, never widen them.
 - **Other users' ids answer `404`**, the same as missing ones, so nobody can tell what exists.

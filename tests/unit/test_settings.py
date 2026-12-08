@@ -96,16 +96,6 @@ class TestRequiredAndBlankValues:
         s = build(qdrant_api_key="", auth_audience="  ", v1_sunset="")
         assert s.qdrant_api_key is None and s.auth_audience is None and s.v1_sunset is None
 
-    @pytest.mark.parametrize("field", ["qdrant_url", "auth_issuer", "auth_jwks_url"])
-    def test_blank_required_values_fail(self, field):
+    def test_blank_qdrant_url_fails(self):
         with pytest.raises(ValidationError, match="must be set"):
-            build(**{field: " "})
-
-    def test_tapis_preset_requires_a_tenant(self, monkeypatch):
-        monkeypatch.delenv("TAPIS_TENANT_ID", raising=False)
-        with pytest.raises(ValidationError, match="AUTH_ALLOWED_TENANTS"):
-            Settings(_env_file=None)
-
-    def test_oidc_preset_needs_no_tenant(self, monkeypatch):
-        monkeypatch.delenv("TAPIS_TENANT_ID", raising=False)
-        assert Settings(_env_file=None, auth_preset="oidc").auth_config().allowed_tenants == frozenset()
+            build(qdrant_url=" ")
