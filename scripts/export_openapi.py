@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Generate ``openapi.json`` from the live FastAPI app.
+"""Generate ``openapi.json`` from the app.
 
-FastAPI derives most of the spec automatically, but two things it cannot infer
-are added here: the ``X-Tapis-Token`` header declared as a proper apiKey security
-scheme (so Swagger's Authorize button and generated clients work), and the
-server/tag metadata.
+The spec is built from the default configuration (Tapis preset, no shared
+collections), ignoring any local ``.env``, so it is identical on every machine.
+Security schemes come from ``AUTH_HEADERS`` via the auth dependency.
 
     python scripts/export_openapi.py           # write openapi.json
     python scripts/export_openapi.py --check   # fail if it is out of date (CI)
@@ -13,90 +12,53 @@ server/tag metadata.
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
 SPEC_PATH = ROOT / "openapi.json"
 
-SECURITY_SCHEME = {
-    "TapisToken": {
-        "type": "apiKey",
-        "in": "header",
-        "name": "X-Tapis-Token",
-        "description": (
-            "ICICLE AI tenant Tapis access token. The username is read from the "
-            "tapis/username claim and used to isolate your data."
-        ),
-    }
-}
-
 SERVERS = [
-    {
-        "url": "https://icicleaivecserver.pods.icicleai.tapis.io",
-        "description": "Production (ICICLE AI Tapis pod)",
-    },
+    {"url": "https://icicleaivecserver.pods.icicleai.tapis.io", "description": "Production (ICICLE AI Tapis pod)"},
     {"url": "http://localhost:8000", "description": "Local development"},
 ]
 
-TAGS = [
-    {"name": "health", "description": "Liveness and readiness. No token required."},
-    {
-        "name": "embeddings",
-        "description": "Create, read, update and delete embeddings, individually or in bulk.",
-    },
-    {
-        "name": "collections",
-        "description": "Discover your collections and delete them, one at a time or all at once.",
-    },
-    {"name": "search", "description": "Vector similarity search and reranking."},
-]
-
-# Every endpoint except the health probe requires a token.
-PUBLIC_PATHS = {"/healthz"}
+_BASELINE = {
+    "QDRANT_URL": "http://localhost:6333",
+    "AUTH_ISSUER": "https://icicleai.tapis.io/v3/tokens",
+    "AUTH_JWKS_URL": "https://icicleai.tapis.io/v3/tenants/icicleai",
+    "AUTH_ALLOWED_TENANTS": '["icicleai"]',
+}
+_OVERRIDABLE = ("AUTH_", "TAPIS_", "SHARED_", "RERANK_", "MAX_", "SPARSE_")
 
 
 def build() -> dict:
+    for key in list(os.environ):
+        if key.startswith(_OVERRIDABLE):
+            del os.environ[key]
+    os.environ.update(_BASELINE)
+    sys.path.insert(0, str(ROOT))
+    os.chdir(tempfile.gettempdir())  # Settings reads ./.env; there is none here.
     from src.app.main import app
 
     spec = app.openapi()
-    spec.setdefault("components", {})["securitySchemes"] = SECURITY_SCHEME
-    for path, operations in spec["paths"].items():
-        if path in PUBLIC_PATHS:
-            continue
-        for operation in operations.values():
-            if isinstance(operation, dict):
-                operation["security"] = [{"TapisToken": []}]
     spec["servers"] = SERVERS
-    spec["tags"] = TAGS
     return spec
 
 
 def main() -> int:
-    spec = build()
-    rendered = json.dumps(spec, indent=2, ensure_ascii=False) + "\n"
-
+    rendered = json.dumps(build(), indent=2, ensure_ascii=False) + "\n"
     if "--check" in sys.argv:
-        if not SPEC_PATH.exists():
-            print("openapi.json is missing. Run: python scripts/export_openapi.py")
-            return 1
-        if SPEC_PATH.read_text() != rendered:
-            print(
-                "openapi.json is out of date with the app. "
-                "Run: python scripts/export_openapi.py"
-            )
+        if not SPEC_PATH.exists() or SPEC_PATH.read_text() != rendered:
+            print("openapi.json is out of date. Run: python scripts/export_openapi.py")
             return 1
         print("openapi.json is up to date")
         return 0
-
     SPEC_PATH.write_text(rendered)
-    print(
-        f"Wrote {SPEC_PATH.relative_to(ROOT)} "
-        f"(v{spec['info']['version']}, {len(spec['paths'])} paths, "
-        f"{len(spec['components']['schemas'])} schemas)"
-    )
+    spec = json.loads(rendered)
+    print(f"Wrote openapi.json (v{spec['info']['version']}, {len(spec['paths'])} paths)")
     return 0
 
 

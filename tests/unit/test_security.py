@@ -1,145 +1,152 @@
-"""Unit tests for Tapis token validation.
+"""Token validation with real RS256 tokens signed by a local key.
 
-This is the gate that decides *who* the caller is; every isolation guarantee
-downstream depends on it returning the right username or refusing outright. The
-JWKS lookup and signature check are stubbed — what is tested is the claim
-validation the service layers on top, and that each failure mode is refused.
+The JWKS client is replaced by one that returns the local public key, so the
+whole decode path (signature, issuer, expiry, audience, tenant, claims) runs.
 """
+
+import time
+from dataclasses import replace
 
 import jwt
 import pytest
-from fastapi import HTTPException
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 from src.app.core import security
-from src.app.core.settings import settings
+from src.app.core.errors import Forbidden, Unauthenticated
+from src.app.core.settings import Settings, settings
+
+KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+ISSUER = settings.auth_issuer
 
 
-def claims(**overrides) -> dict:
-    base = {
+@pytest.fixture(autouse=True)
+def local_jwks(monkeypatch):
+    class _Key:
+        key = KEY.public_key()
+
+    class _Client:
+        def get_signing_key_from_jwt(self, token):
+            return _Key()
+
+    monkeypatch.setattr(security, "_jwk_client", lambda url, lifespan: _Client())
+
+
+def mint(key=KEY, **claims) -> str:
+    body = {
+        "iss": ISSUER,
+        "exp": int(time.time()) + 300,
         "tapis/username": "alice",
-        "tapis/tenant_id": settings.tapis_tenant_id,
+        "tapis/tenant_id": "icicleai",
         "tapis/token_type": "access",
         "sub": "alice@icicleai",
     }
-    base.update(overrides)
-    return base
+    body.update(claims)
+    return jwt.encode({k: v for k, v in body.items() if v is not None}, key, algorithm="RS256")
 
 
-@pytest.fixture
-def decodes_to(monkeypatch):
-    """Stub JWKS + signature verification, returning chosen claims."""
-
-    def _install(payload=None, raises=None):
-        monkeypatch.setattr(
-            security, "_jwk_client", lambda: type("K", (), {
-                "get_signing_key_from_jwt": lambda self, token: type("S", (), {"key": "k"})()
-            })()
-        )
-
-        def _decode(token, key, **kwargs):
-            if raises is not None:
-                raise raises
-            return payload
-
-        monkeypatch.setattr(jwt, "decode", _decode)
-
-    return _install
+def tapis():
+    return settings.auth_config()
 
 
-class TestAcceptedTokens:
-    def test_valid_token_yields_the_username(self, decodes_to):
-        decodes_to(claims())
-        assert security._decode_token("t")["tapis/username"] == "alice"
+class TestTapisPreset:
+    def test_valid_token(self):
+        user = security.user_from_claims(security.decode_token(mint(), tapis()), tapis())
+        assert (user.username, user.tenant_id) == ("alice", "icicleai")
 
-    def test_username_claim_is_preferred_over_sub(self, decodes_to):
-        decodes_to(claims(**{"tapis/username": "real", "sub": "other"}))
-        result = security._decode_token("t")
-        assert result["tapis/username"] == "real"
+    def test_falls_back_to_sub(self):
+        claims = security.decode_token(mint(**{"tapis/username": None}), tapis())
+        assert security.user_from_claims(claims, tapis()).username == "alice@icicleai"
 
+    def test_no_identity_is_refused(self):
+        claims = security.decode_token(mint(**{"tapis/username": None, "sub": None}), tapis())
+        with pytest.raises(Unauthenticated):
+            security.user_from_claims(claims, tapis())
 
-class TestRejectedTokens:
-    def test_expired_token(self, decodes_to):
-        decodes_to(raises=jwt.ExpiredSignatureError())
-        with pytest.raises(HTTPException) as excinfo:
-            security._decode_token("t")
-        assert excinfo.value.status_code == 401
-        assert "expired" in excinfo.value.detail.lower()
+    def test_expired(self):
+        with pytest.raises(Unauthenticated, match="expired"):
+            security.decode_token(mint(exp=int(time.time()) - 3600), tapis())
 
-    def test_wrong_issuer(self, decodes_to):
-        decodes_to(raises=jwt.InvalidIssuerError())
-        with pytest.raises(HTTPException) as excinfo:
-            security._decode_token("t")
-        assert excinfo.value.status_code == 401
-        assert "issuer" in excinfo.value.detail.lower()
+    def test_leeway_accepts_slight_clock_skew(self):
+        security.decode_token(mint(exp=int(time.time()) - 5), tapis())
 
-    def test_malformed_token(self, decodes_to):
-        decodes_to(raises=jwt.DecodeError())
-        with pytest.raises(HTTPException) as excinfo:
-            security._decode_token("t")
-        assert excinfo.value.status_code == 401
+    def test_wrong_issuer(self):
+        with pytest.raises(Unauthenticated, match="issuer"):
+            security.decode_token(mint(iss="https://evil"), tapis())
 
-    def test_refresh_token_is_not_an_access_token(self, decodes_to):
-        decodes_to(claims(**{"tapis/token_type": "refresh"}))
-        with pytest.raises(HTTPException) as excinfo:
-            security._decode_token("t")
-        assert excinfo.value.status_code == 401
-        assert "access token" in excinfo.value.detail.lower()
+    def test_bad_signature(self):
+        other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        with pytest.raises(Unauthenticated, match="could not be validated"):
+            security.decode_token(mint(key=other), tapis())
 
-    def test_token_from_another_tenant_is_forbidden(self, decodes_to):
-        """A valid token from a different Tapis tenant must not grant access."""
-        decodes_to(claims(**{"tapis/tenant_id": "some-other-tenant"}))
-        with pytest.raises(HTTPException) as excinfo:
-            security._decode_token("t")
-        assert excinfo.value.status_code == 403
-        assert "some-other-tenant" in excinfo.value.detail
+    def test_refresh_token_refused(self):
+        with pytest.raises(Unauthenticated, match="access tokens"):
+            security.decode_token(mint(**{"tapis/token_type": "refresh"}), tapis())
 
+    def test_other_tenant_forbidden(self):
+        with pytest.raises(Forbidden, match="some-other-tenant"):
+            security.decode_token(mint(**{"tapis/tenant_id": "some-other-tenant"}), tapis())
 
-class TestGetCurrentUser:
-    async def test_returns_the_user_context(self, decodes_to):
-        decodes_to(claims())
-        user = await security.get_current_user("token")
-        assert user.username == "alice"
-        assert user.tenant_id == settings.tapis_tenant_id
-
-    async def test_falls_back_to_sub_when_username_is_absent(self, decodes_to):
-        payload = claims()
-        del payload["tapis/username"]
-        decodes_to(payload)
-        user = await security.get_current_user("token")
-        assert user.username == "alice@icicleai"
-
-    async def test_token_without_any_identity_is_refused(self, decodes_to):
-        payload = claims()
-        del payload["tapis/username"]
-        del payload["sub"]
-        decodes_to(payload)
-        with pytest.raises(HTTPException) as excinfo:
-            await security.get_current_user("token")
-        assert excinfo.value.status_code == 401
-
-    async def test_user_context_is_immutable(self, decodes_to):
-        """A handler must not be able to widen its own access mid-request."""
-        decodes_to(claims())
-        user = await security.get_current_user("token")
+    def test_user_context_is_frozen(self):
+        user = security.user_from_claims(security.decode_token(mint(), tapis()), tapis())
         with pytest.raises(Exception):
             user.username = "bob"
 
 
-class TestAuthIsActuallyRequired:
-    """Without the test override, every v1 route must demand a token."""
+class TestOidcPreset:
+    def cfg(self, **overrides):
+        base = Settings(auth_preset="oidc", auth_issuer=ISSUER, auth_jwks_url="https://x/j").auth_config()
+        return replace(base, **overrides)
 
-    async def test_requests_without_a_token_are_refused(self, qdrant):
+    def test_defaults(self):
+        cfg = self.cfg()
+        assert cfg.headers == ("Authorization",)
+        assert cfg.username_claims == ("sub",)
+        assert cfg.tenant_claim is None and cfg.required_claims == {}
+
+    def test_tenant_defaults_to_issuer(self):
+        cfg = self.cfg()
+        user = security.user_from_claims(security.decode_token(mint(), cfg), cfg)
+        assert user.username == "alice@icicleai" and user.tenant_id == ISSUER
+
+    def test_audience_is_enforced_when_configured(self):
+        cfg = self.cfg(audience="vector-service")
+        security.decode_token(mint(aud="vector-service"), cfg)
+        with pytest.raises(Unauthenticated, match="not issued for this service"):
+            security.decode_token(mint(aud="other"), cfg)
+
+
+class TestSettingsResolution:
+    def test_legacy_tapis_names_still_work(self, monkeypatch):
+        monkeypatch.setenv("TAPIS_ISSUER", "https://legacy/issuer")
+        monkeypatch.setenv("TAPIS_JWKS_URL", "https://legacy/jwks")
+        monkeypatch.setenv("TAPIS_TENANT_ID", "legacy-tenant")
+        cfg = Settings().auth_config()
+        assert cfg.issuer == "https://legacy/issuer"
+        assert cfg.allowed_tenants == {"legacy-tenant"}
+
+    def test_explicit_auth_names_win(self, monkeypatch):
+        monkeypatch.setenv("AUTH_ISSUER", "https://new/issuer")
+        monkeypatch.setenv("AUTH_ALLOWED_TENANTS", '["a","b"]')
+        monkeypatch.setenv("AUTH_HEADERS", '["X-Api-Token"]')
+        cfg = Settings().auth_config()
+        assert cfg.issuer == "https://new/issuer"
+        assert cfg.allowed_tenants == {"a", "b"}
+        assert cfg.headers == ("X-Api-Token",)
+
+
+class TestHttp:
+    """Without the test override, routes demand a token; headers are honoured in order."""
+
+    @pytest.fixture
+    async def http(self, services):
         from contextlib import asynccontextmanager
 
         from httpx import ASGITransport, AsyncClient
 
-        from src.app.db import get_qdrant_client
+        from src.app.api.deps import get_services
         from src.app.main import app
 
-        async def _qdrant():
-            yield qdrant
-
-        app.dependency_overrides = {get_qdrant_client: _qdrant}
+        app.dependency_overrides = {get_services: lambda: services}
         original = app.router.lifespan_context
 
         @asynccontextmanager
@@ -147,16 +154,36 @@ class TestAuthIsActuallyRequired:
             yield
 
         app.router.lifespan_context = _noop
-        try:
-            async with AsyncClient(
-                transport=ASGITransport(app=app), base_url="http://test"
-            ) as http:
-                # No X-Tapis-Token header on any of these.
-                assert (await http.get("/v1/collections")).status_code == 422
-                assert (await http.post("/v1/retrieve", json={})).status_code == 422
-                assert (await http.delete("/v1/collections?confirm=true")).status_code == 422
-                # The health probe stays open.
-                assert (await http.get("/healthz")).status_code == 200
-        finally:
-            app.dependency_overrides.clear()
-            app.router.lifespan_context = original
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            yield client
+        app.dependency_overrides.clear()
+        app.router.lifespan_context = original
+
+    async def test_missing_token_is_401_naming_the_headers(self, http):
+        response = await http.get("/v2/collections")
+        assert response.status_code == 401
+        body = response.json()
+        assert body["code"] == "unauthenticated"
+        assert "X-Tapis-Token" in body["detail"] and "Bearer" in body["detail"]
+
+    async def test_v1_also_requires_a_token(self, http):
+        assert (await http.get("/v1/collections")).status_code == 401
+        assert (await http.get("/healthz")).status_code == 200
+        assert (await http.get("/v2/capabilities")).status_code == 200
+
+    async def test_custom_header(self, http):
+        response = await http.get("/v2/collections", headers={"X-Tapis-Token": mint()})
+        assert response.status_code == 200
+
+    async def test_bearer_header(self, http):
+        response = await http.get("/v2/collections", headers={"Authorization": f"Bearer {mint()}"})
+        assert response.status_code == 200
+
+    async def test_invalid_token_is_401(self, http):
+        response = await http.get("/v2/collections", headers={"X-Tapis-Token": "not-a-jwt"})
+        assert response.status_code == 401
+
+    async def test_openapi_declares_both_schemes(self, http):
+        schemes = (await http.get("/openapi.json")).json()["components"]["securitySchemes"]
+        assert schemes["X-Tapis-Token"]["in"] == "header"
+        assert schemes["BearerAuth"]["scheme"] == "bearer"

@@ -7,7 +7,7 @@ reach Qdrant.
 import pytest
 from pydantic import ValidationError
 
-from src.app.schemas import (
+from src.app.schemas.v1 import (
     BulkDeleteRequest,
     EmbeddingCreate,
     EmbeddingUpdate,

@@ -6,7 +6,7 @@ slim-install configuration the service is designed to tolerate.
 
 import pytest
 
-from src.app.reranking import is_available
+from src.app.rerankers import is_available
 from tests.conftest import store, vector
 
 pytestmark = pytest.mark.asyncio
@@ -206,7 +206,8 @@ class TestCrossEncoder:
             )
         ).json()
         assert body["results"][0]["chunks"][0].startswith("Paris is the capital")
-        assert body["model"] == "cross-encoder/ms-marco-MiniLM-L-6-v2"
+        # The legacy name is an alias of the ONNX export of the same weights.
+        assert body["model"] == "Xenova/ms-marco-MiniLM-L-6-v2"
 
     async def test_results_sorted_by_rerank_score(self, client):
         await seed_facts(client)

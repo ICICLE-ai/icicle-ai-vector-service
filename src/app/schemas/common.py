@@ -1,21 +1,20 @@
-"""Shared request/response pieces."""
+"""Types shared by v1 and v2 request/response models."""
 
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, FiniteFloat
+
+from ..core.settings import settings
+
+# Finite numbers only (no NaN/Infinity), bounded length. Shared by both API versions.
+Vector = Annotated[list[FiniteFloat], Field(min_length=1, max_length=settings.max_vector_dim)]
+Scalar = str | int | float | bool
 
 
 class MetadataFilter(BaseModel):
-    """Filter results by metadata fields.
-
-    Each key-value pair matches against the nested ``metadata`` payload field.
-    All conditions are ANDed together. Values can be:
-      - a string/number/bool for exact match
-      - a list for "any of" match
-
-    Keys are namespaced under ``metadata.`` when translated to Qdrant, so this
-    cannot be used to address a top-level payload field such as ``user_id``.
-    """
+    """Match against the nested ``metadata`` payload. Conditions are ANDed; a list
+    value means "any of". Keys are namespaced under ``metadata.``, so this cannot
+    address top-level fields such as ``user_id``."""
 
     conditions: dict[str, Any] = Field(
         default_factory=dict,
@@ -26,7 +25,5 @@ class MetadataFilter(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     version: str
-    qdrant: str = Field(description="'ok' when Qdrant answered, 'unreachable' otherwise.")
-    cross_encoder: bool = Field(
-        description="Whether cross-encoder reranking is installed in this deployment."
-    )
+    qdrant: str = Field(description="'ok' when the vector store answered, 'unreachable' otherwise.")
+    cross_encoder: bool = Field(description="Whether cross-encoder reranking is installed.")

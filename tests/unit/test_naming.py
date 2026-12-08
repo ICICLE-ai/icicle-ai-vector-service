@@ -7,14 +7,9 @@ first class below is the one that matters.
 
 import pytest
 
-from src.app.db.naming import (
-    SEPARATOR,
-    Owner,
-    display_name,
-    owns,
-    physical_name,
-    slugify,
-)
+from src.app.domain.models import SEPARATOR, Owner
+from src.app.domain.naming import display_name, owns, physical_name
+from src.app.domain.shared import slugify
 
 TENANT = "icicleai"
 

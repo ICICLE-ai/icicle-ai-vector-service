@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .common import MetadataFilter
+from ..common import MetadataFilter, Vector
 
 # Bounds the id list sent to Qdrant as a single filter condition.
 MAX_BULK_DELETE_IDS = 1000
@@ -21,7 +21,7 @@ class EmbeddingCreate(BaseModel):
     # Note: there is deliberately no user_id field. Ownership comes from the
     # verified token, so a client cannot write data under another user's name —
     # an extra "user_id" key in the body is ignored.
-    embedding: list[float]
+    embedding: Vector
     collection: str
     topic: str | None = None
     chunks: list[str]
@@ -65,7 +65,7 @@ class EmbeddingCreate(BaseModel):
 
 
 class EmbeddingUpdate(BaseModel):
-    embedding: list[float] | None = None
+    embedding: Vector | None = None
     topic: str | None = None
     chunks: list[str] | None = None
     token_ids: list[int] | None = None

@@ -19,7 +19,8 @@ writes them into the correct per-user collections. It is:
     python scripts/migrate_to_per_user_collections.py --apply
     python scripts/migrate_to_per_user_collections.py --apply --tenant icicleai
 
-The tenant defaults to ``TAPIS_TENANT_ID``; it must match the tenant those users
+The tenant defaults to the first allowed tenant (``AUTH_ALLOWED_TENANTS`` or the legacy
+``TAPIS_TENANT_ID``); it must match the tenant those users
 authenticate with, because it is part of the namespace hash.
 """
 
@@ -42,7 +43,8 @@ from qdrant_client.http.models import (  # noqa: E402
 )
 
 from src.app.core.settings import settings  # noqa: E402
-from src.app.db.naming import SEPARATOR, Owner, physical_name  # noqa: E402
+from src.app.domain.models import SEPARATOR, Owner  # noqa: E402
+from src.app.domain.naming import physical_name  # noqa: E402
 
 SCROLL_PAGE = 256
 
@@ -157,8 +159,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--tenant",
-        default=settings.tapis_tenant_id,
-        help="tenant id used in the namespace hash (default: TAPIS_TENANT_ID)",
+        default=next(iter(sorted(settings.auth_config().allowed_tenants)), None),
+        help="tenant id used in the namespace hash (default: first AUTH_ALLOWED_TENANTS / TAPIS_TENANT_ID)",
     )
     args = parser.parse_args()
     return asyncio.run(migrate(args.tenant, args.apply))

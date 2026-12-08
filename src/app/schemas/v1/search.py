@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .common import MetadataFilter
+from ..common import MetadataFilter, Vector
 
 # Rerank methods the service accepts. "cross_encoder" additionally requires
 # query_text and a loadable reranker model.
@@ -12,7 +12,7 @@ RerankMethod = Literal["mmr", "cosine_rescore", "cross_encoder"]
 
 
 class _QueryBase(BaseModel):
-    query_embedding: list[float]
+    query_embedding: Vector
     collection: str
     topic: str | None = None
     filter: MetadataFilter | None = None

@@ -373,8 +373,8 @@ class TestTruncationIsReported:
 
     async def test_truncated_when_distinct_values_hit_the_cap(self, client, monkeypatch):
         """Better an explicit flag than a silently short list."""
-        from src.app.db import repository
-        monkeypatch.setattr(repository, "_FACET_LIMIT", 3)
+        from src.app.services import collections as svc_collections
+        monkeypatch.setattr(svc_collections, "FACET_LIMIT", 3)
         for i in range(5):
             await store(client, topic=f"topic{i}", embedding=vector(float(i + 1)))
         body = (await client.get("/v1/collections?detail=full")).json()

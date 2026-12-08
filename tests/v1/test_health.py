@@ -3,7 +3,7 @@
 import pytest
 
 from src.app import __version__
-from src.app.reranking import is_available
+from src.app.rerankers import is_available
 
 pytestmark = pytest.mark.asyncio
 

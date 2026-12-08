@@ -33,26 +33,22 @@ jobs:
       - name: Install uv
         run: pip install --upgrade uv
 
-      # Torch is installed on its own, from the CPU wheel index only. Passing that
-      # index alongside PyPI makes uv resolve *every* package against it (its
-      # dependency-confusion guard: first index that has a package wins), and the
-      # PyTorch index carries an old pinned urllib3 that qdrant-client rejects.
-      # Installing torch first, then the project from PyPI, keeps each index
-      # scoped to what it is actually for.
-      - name: Install CPU-only torch
-        run: |
-          uv pip install --system torch \
-            --index-url https://download.pytorch.org/whl/cpu
+      - name: Install project
+        run: uv pip install --system ".[dev]"
 
-      - name: Install project (with rerank extra)
-        run: uv pip install --system ".[rerank,dev]"
+      # BM25 and the ONNX cross-encoder download once from Hugging Face; cache them.
+      - name: Cache fastembed models
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/fastembed
+          key: fastembed-${{ hashFiles('pyproject.toml') }}
 
-      # The suite is hermetic: an in-memory Qdrant and a stubbed current-user
-      # dependency, so it needs no Qdrant server and no Tapis token. The env
-      # vars below only satisfy Settings(), which is built at import time.
-      # Coverage is enforced (fail_under in pyproject), so a drop fails the build.
+      # Hermetic: in-memory Qdrant and a stubbed current user, so no Qdrant server
+      # or token. The env vars only satisfy Settings(), built at import time.
+      # Coverage is enforced (fail_under in pyproject).
       - name: Run tests
         env:
+          FASTEMBED_CACHE_PATH: ${{ runner.temp }}/fastembed
           QDRANT_URL: http://localhost:6333
           TAPIS_ISSUER: https://example.tapis.io/v3/tokens
           TAPIS_JWKS_URL: https://example.tapis.io/v3/tokens/.well-known/jwks.json
@@ -60,13 +56,7 @@ jobs:
         run: pytest -q --cov
 
       - name: Check openapi.json is up to date
-        env:
-          QDRANT_URL: http://localhost:6333
-          TAPIS_ISSUER: https://example.tapis.io/v3/tokens
-          TAPIS_JWKS_URL: https://example.tapis.io/v3/tokens/.well-known/jwks.json
-          TAPIS_TENANT_ID: icicleai
-        run: |
-          python scripts/export_openapi.py --check
+        run: python scripts/export_openapi.py --check
 
   build-and-push-images:
     runs-on: ubuntu-latest
@@ -169,8 +159,9 @@ jobs:
             -e TAPIS_ISSUER="$TAPIS_ISSUER" \
             -e TAPIS_JWKS_URL="$TAPIS_JWKS_URL" \
             -e TAPIS_TENANT_ID="$TAPIS_TENANT_ID" \
+            -e SHARED_COLLECTIONS='{"shared_icicle":{"dimension":768,"embedding_model":"m","editors":["a"]}}' \
             ${{ env.REGISTRY }}/${{ steps.tags.outputs.image_name }}:latest \
-            -c "from src.app import __version__, reranking; from src.app.main import app; paths = sorted(app.openapi()['paths']); expected = ['/healthz', '/v1/collections', '/v1/collections/{collection}', '/v1/embeddings', '/v1/embeddings/bulk-delete', '/v1/rerank', '/v1/rerank/methods', '/v1/retrieve']; missing = [p for p in expected if p not in paths]; assert not missing, f'missing routes: {missing} (present: {paths})'; print(f'v{__version__}: {len(paths)} paths ok, cross_encoder={reranking.is_available()}')"
+            -c "from src.app import __version__; from src.app.main import app; from src.app.core.settings import settings; from src.app.rerankers import is_available; paths = set(app.openapi()['paths']); expected = {'/healthz', '/readyz', '/v2/search', '/v2/capabilities', '/v2/collections', '/v2/collections/{collection}', '/v2/collections/{collection}/embeddings', '/v2/collections/{collection}/embeddings/{embedding_id}', '/v2/collections/{collection}/embeddings:delete', '/v1/retrieve', '/v1/rerank', '/v1/embeddings', '/v1/collections'}; missing = expected - paths; assert not missing, f'missing routes: {missing}'; assert 'shared_icicle' in settings.shared_collections; assert is_available(); print(f'v{__version__}: {len(paths)} paths ok, shared={len(settings.shared_collections)}')"
 
       # On a v*.*.* tag push, populate the repo's "Releases" sidebar with an
       # auto-generated changelog (built from PR titles since the previous tag).

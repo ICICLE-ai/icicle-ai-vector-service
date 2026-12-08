@@ -2,7 +2,7 @@
 
 These methods operate on the embeddings returned by Qdrant — no model runs and the
 raw query text is never needed. For relevance judgement over passage text, see
-:mod:`app.reranking.cross_encoder`.
+:mod:`app.rerankers.onnx`.
 
 The similarity maths is vectorised with NumPy rather than written as Python loops.
 MMR compares every candidate against every already-selected one, which is
