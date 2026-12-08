@@ -1,9 +1,6 @@
-"""Qdrant implementation of :class:`app.stores.base.VectorStore`.
+"""Qdrant ``VectorStore``.
 
-Layout: an unnamed dense vector (cosine) plus, on collections created since v2,
-a sparse ``bm25`` vector with the IDF modifier. Hybrid search is fused
-server-side with Reciprocal Rank Fusion.
-"""
+Dense cosine vector, plus sparse ``bm25`` (IDF) on v2 collections; hybrid fused server-side (RRF)."""
 
 from __future__ import annotations
 

@@ -1,13 +1,6 @@
-"""The search pipeline: mode -> candidates -> (MMR) -> (rerank) -> top_k.
+"""Search pipeline: mode (similarity | mmr | hybrid | keyword) -> optional rerank -> top_k.
 
-    similarity  dense ANN
-    mmr         dense ANN over fetch_k, then Maximal Marginal Relevance
-    hybrid      dense + BM25, each prefetching prefetch_k, fused with RRF
-    keyword     BM25 only (ranked full-text)
-
-An optional rerank stage (cross_encoder or cosine_rescore) reorders the result.
-Every CPU-bound step runs in the CPU pool.
-"""
+CPU steps run in the pool."""
 
 from __future__ import annotations
 

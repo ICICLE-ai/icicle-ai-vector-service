@@ -91,11 +91,11 @@ event loop.
 Examples (also in `.env.example`):
 
 ```bash
-# Tapis (e.g. ICICLE AI)
+# Tapis
 AUTH_PRESET=tapis
-AUTH_ISSUER=https://icicleai.tapis.io/v3/tokens
-AUTH_JWKS_URL=<your tenant's JWKS URL>
-AUTH_TENANTS=icicleai
+AUTH_ISSUER=https://<tenant>.tapis.io/v3/tokens
+AUTH_JWKS_URL=<tenant JWKS URL>
+AUTH_TENANTS=<tenant>
 
 # Keycloak
 AUTH_PRESET=oidc

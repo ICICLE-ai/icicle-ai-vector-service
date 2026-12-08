@@ -1,8 +1,4 @@
-"""Per-request context: stage timings (for Server-Timing) and the access scope.
-
-A mutable holder is set once per request, so values written deep in a service
-are visible to the middleware even across copied contexts.
-"""
+"""Per-request stage timings and scope, shared with the middleware through one mutable holder."""
 
 from __future__ import annotations
 

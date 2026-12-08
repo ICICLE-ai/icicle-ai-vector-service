@@ -18,9 +18,7 @@ def _require_text(value: str, field: str) -> str:
 
 
 class EmbeddingCreate(BaseModel):
-    # Note: there is deliberately no user_id field. Ownership comes from the
-    # verified token, so a client cannot write data under another user's name —
-    # an extra "user_id" key in the body is ignored.
+    # No user_id field: ownership comes from the token; a body user_id is ignored.
     embedding: Vector
     collection: str
     topic: str | None = None
@@ -129,12 +127,7 @@ class EmbeddingListResponse(BaseModel):
 
 
 class BulkDeleteRequest(BaseModel):
-    """Delete many of the caller's embeddings in one collection.
-
-    Exactly one selector must be given: explicit ``ids``, or a
-    ``topic``/``filter`` predicate. ``all=true`` deletes every point the caller
-    owns in the collection.
-    """
+    """Delete by exactly one selector: ``ids``, ``topic``/``filter``, or ``all=true``."""
 
     collection: str
     ids: list[str] | None = Field(

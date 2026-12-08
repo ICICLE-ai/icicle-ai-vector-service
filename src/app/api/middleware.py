@@ -1,8 +1,4 @@
-"""Pure-ASGI request middleware: request id, Server-Timing, access log.
-
-The access log records method, route *template*, status, duration and scope —
-never raw paths (they contain collection names), query strings or client IPs.
-"""
+"""Request id, Server-Timing and access log. Logs route templates only: no raw paths, query strings or IPs."""
 
 from __future__ import annotations
 

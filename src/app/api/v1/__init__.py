@@ -1,8 +1,4 @@
-"""/v1 — the original contract, kept stable as adapters over the v2 services.
-
-Deprecated: every response carries ``Deprecation: true`` and a ``Link`` to the
-successor, plus ``Sunset`` when ``V1_SUNSET`` is configured.
-"""
+"""/v1: deprecated adapters over the v2 services. Adds Deprecation, Link and (if V1_SUNSET) Sunset headers."""
 
 from fastapi import APIRouter, Depends, Response
 

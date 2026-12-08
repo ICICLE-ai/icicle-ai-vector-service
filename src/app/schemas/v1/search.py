@@ -84,12 +84,7 @@ class ResultItem(BaseModel):
 
 
 class RerankedItem(ResultItem):
-    """A result carrying both the vector score and the reranker's score.
-
-    ``score`` stays the original cosine similarity from the vector search so
-    clients can compare the two rankings; ``rerank_score`` is what the ordering
-    is actually based on.
-    """
+    """``score`` is the vector score; ``rerank_score`` decides the order."""
 
     rerank_score: float
 

@@ -1,8 +1,4 @@
-"""Error rendering.
-
-v2 (and everything outside /v1) answers with RFC 9457 ``application/problem+json``.
-/v1 keeps its original ``{"detail": "..."}`` shape, plus an additive ``code``.
-"""
+"""Error rendering: problem+json (RFC 9457) outside /v1; /v1 keeps ``{"detail"}`` plus ``code``."""
 
 from __future__ import annotations
 

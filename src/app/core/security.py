@@ -1,18 +1,5 @@
-"""Vendor-neutral JWT authentication, configured entirely from env.
-
-Flow per request (run in a worker thread, never on the event loop):
-
-1. Take the token from the first configured header that is present.
-2. Read ``iss`` from the *unverified* token and look it up in the configured
-   allowlist. Unknown issuers are rejected before any network call: keys are
-   only ever fetched from configured URLs, never from a URL in the token.
-3. Verify the signature with that issuer's cached JWKS; check exp, nbf, iss
-   and (if configured) aud.
-4. Check required claims. A tenant mismatch is 403; anything else is 401 with
-   a generic message (the reason is logged, without user data).
-
-Signing keys are cached per issuer in each worker process (``JwksCache``).
-"""
+"""JWT auth. Unknown ``iss`` is rejected before any network call; keys come only from configured URLs.
+Tenant mismatch -> 403, anything else -> generic 401. Runs in a worker thread."""
 
 from __future__ import annotations
 
@@ -66,12 +53,9 @@ def fetch_json(url: str, timeout: float) -> dict[str, Any]:
 
 
 class JwksCache:
-    """Signing keys for one issuer.
+    """One issuer's keys, reused for ``ttl``.
 
-    - Fetched lazily, then reused for ``ttl`` seconds.
-    - An unknown ``kid`` (key rotation) triggers one refetch, at most once per
-      ``min_refresh`` seconds, so forged kids cannot flood the identity provider.
-    - If a refresh fails, the previous keys keep serving until it succeeds.
+    Unknown kid: refetch at most every ``min_refresh``. Failed refresh: keep serving cached keys.
     """
 
     def __init__(

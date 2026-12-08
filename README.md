@@ -40,7 +40,7 @@ You need Docker and an access token (for ICICLE AI, see [How to get your access 
 docker run -d --name qdrant -p 6333:6333 qdrant/qdrant
 ```
 
-**2. Configure.** Copy the template. Only `QDRANT_URL` is required; for auth, choose a preset:
+**2. Configure.** Copy the template and fill in your values. Only `QDRANT_URL` is required:
 
 ```bash
 cp .env.example .env
@@ -49,14 +49,13 @@ cp .env.example .env
 ```bash
 QDRANT_URL=http://host.docker.internal:6333
 
-# Example: Tapis (ICICLE AI). Use your own identity provider's values.
-AUTH_PRESET=tapis
-AUTH_ISSUER=https://icicleai.tapis.io/v3/tokens
-AUTH_JWKS_URL=<the JWKS URL your Tapis tenant publishes>
-AUTH_TENANTS=icicleai
+# Auth (optional): your identity provider's issuer
+AUTH_PRESET=oidc
+AUTH_ISSUER=<your issuer URL>
+AUTH_AUDIENCE=<your API audience>
 ```
 
-Any OpenID Connect provider works the same way (`AUTH_PRESET=oidc` plus `AUTH_ISSUER`). With no `AUTH_PRESET` the service runs **without authentication** and logs a warning; use that only on a trusted network. Every variable is listed in [docs/configuration.md](docs/configuration.md).
+Without `AUTH_PRESET` the service runs **without authentication** and logs a warning; use that only on a trusted network. Tapis deployments use `AUTH_PRESET=tapis` (see [How to configure authentication](#how-to-configure-authentication)). Every variable is listed in [docs/configuration.md](docs/configuration.md).
 
 **3. Run the service**
 
@@ -72,7 +71,7 @@ Interactive API docs are at <http://localhost:8000/docs>.
 ```bash
 export TOKEN=...   # your access token
 curl -s -X POST localhost:8000/v2/collections/biology/embeddings \
-  -H "X-Tapis-Token: $TOKEN" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"items": [
         {"embedding": [0.9, 0.1, 0.0], "chunks": ["Photosynthesis turns light into chemical energy."], "embedding_model": "demo"},
         {"embedding": [0.1, 0.9, 0.0], "chunks": ["Mitosis produces two identical daughter cells."], "embedding_model": "demo"}
@@ -82,7 +81,7 @@ curl -s -X POST localhost:8000/v2/collections/biology/embeddings \
 **5. Search** by meaning, by keyword, or both:
 
 ```bash
-curl -s localhost:8000/v2/search -H "X-Tapis-Token: $TOKEN" -H "Content-Type: application/json" \
+curl -s localhost:8000/v2/search -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"collection": "biology", "mode": "hybrid", "query_embedding": [0.8, 0.2, 0.0], "query_text": "light energy", "top_k": 1}'
 ```
 
@@ -101,9 +100,9 @@ uvicorn src.app.main:app --reload     # reads .env from the working directory
 
 ## How to get your access token
 
-Every endpoint except `/healthz`, `/readyz` and `/v2/capabilities` needs a JWT whenever auth is on. Send it in the header the deployment expects: `X-Tapis-Token: <token>` with the Tapis preset, or `Authorization: Bearer <token>` with OIDC. `GET /v2/capabilities` shows which.
+Every endpoint except `/healthz`, `/readyz` and `/v2/capabilities` needs a JWT whenever auth is on. Get it from your identity provider and send it in the header the deployment expects: `Authorization: Bearer <token>` (oidc) or `X-Tapis-Token: <token>` (tapis). `GET /v2/capabilities` → `auth.headers` shows which. The examples here use `Authorization: Bearer`.
 
-For ICICLE AI, log in to the [ICICLE AI Tapis UI](https://icicleai.tapis.io), click your username in the bottom-left corner, and select **Copy Access Token**.
+ICICLE AI users: in the [ICICLE AI Tapis UI](https://icicleai.tapis.io), click your username (bottom left) → **Copy Access Token**, and send it as `X-Tapis-Token`.
 
 ![Getting your Tapis access token](docs/images/tapis-access-token.png)
 
@@ -134,7 +133,7 @@ Full list, caching details and provider examples: [docs/configuration.md](docs/c
 
 ```bash
 curl -s -X POST localhost:8000/v2/collections/biology/embeddings \
-  -H "X-Tapis-Token: $TOKEN" -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"items": [{
         "embedding": [0.12, -0.34, 0.56],
         "chunks": ["Photosynthesis converts light into chemical energy."],
@@ -203,17 +202,17 @@ Clients use the same endpoints with `"collection": "shared_icicle"`. See [docs/s
 ```bash
 # Partial update; the keyword index follows the new text
 curl -s -X PATCH localhost:8000/v2/collections/biology/embeddings/$ID \
-  -H "X-Tapis-Token: $TOKEN" -H "Content-Type: application/json" -d '{"topic": "botany"}'
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"topic": "botany"}'
 
 # One point
-curl -s -X DELETE localhost:8000/v2/collections/biology/embeddings/$ID -H "X-Tapis-Token: $TOKEN"
+curl -s -X DELETE localhost:8000/v2/collections/biology/embeddings/$ID -H "Authorization: Bearer $TOKEN"
 
 # Many points: by ids, by filter, or all
 curl -s -X POST localhost:8000/v2/collections/biology/embeddings:delete \
-  -H "X-Tapis-Token: $TOKEN" -H "Content-Type: application/json" -d '{"filter": {"topic": "botany"}}'
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"filter": {"topic": "botany"}}'
 
 # Everything you own, across your personal collections (shared data is untouched)
-curl -s -X DELETE "localhost:8000/v2/collections?confirm=true" -H "X-Tapis-Token: $TOKEN"
+curl -s -X DELETE "localhost:8000/v2/collections?confirm=true" -H "Authorization: Bearer $TOKEN"
 ```
 
 ## How to deploy on Tapis (or anywhere)

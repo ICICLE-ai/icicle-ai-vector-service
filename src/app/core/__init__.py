@@ -1,4 +1,1 @@
-"""Cross-cutting concerns: settings, auth, authorization, errors, logging, executor.
-
-Nothing here knows about a specific database or route.
-"""
+"""Cross-cutting concerns. No database or route knowledge here."""

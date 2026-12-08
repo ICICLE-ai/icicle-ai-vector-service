@@ -186,10 +186,7 @@ async def purge(svc: Services, owner: Owner, confirm: bool) -> tuple[int, list[s
 
 
 async def provision_shared(svc: Services) -> None:
-    """Create missing shared collections; refuse to start on a dimension change.
-
-    Idempotent and safe when several workers start at once.
-    """
+    """Create missing shared collections (idempotent); refuse to start on a dimension change."""
     for _slug, name, spec in svc.catalog.items():
         physical = shared_physical_name(name)
         info = await svc.store.collection_info(physical)

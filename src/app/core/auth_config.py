@@ -1,8 +1,6 @@
-"""Resolve the AUTH_* environment into one validated ``AuthConfig``.
+"""AUTH_* env -> one validated ``AuthConfig``.
 
-Presets only supply defaults; every explicit ``AUTH_*`` value overrides them.
-The mode is never inferred from other variables: ``AUTH_PRESET`` decides.
-"""
+Presets supply defaults; explicit AUTH_* values win; the mode is never inferred."""
 
 from __future__ import annotations
 

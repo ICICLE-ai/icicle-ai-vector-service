@@ -1,9 +1,6 @@
-"""Typed service errors. Each carries an HTTP status and a stable ``code``.
+"""Typed service errors (HTTP status + stable ``code``).
 
-Services raise these; the API layer renders them (problem+json on v2, the
-legacy ``{"detail": ...}`` shape on v1). Messages may echo the caller's own
-input but never anything about other users.
-"""
+Messages may echo the caller's input, never other users' data."""
 
 from __future__ import annotations
 

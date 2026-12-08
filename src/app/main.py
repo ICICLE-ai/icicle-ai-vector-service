@@ -27,14 +27,14 @@ from .services.container import Services, build_services, describe
 logger = logging.getLogger(__name__)
 
 DESCRIPTION = """\
-Vector storage and retrieval for ICICLE AI. Clients send pre-computed embeddings;
+Vector storage and retrieval. Clients send pre-computed embeddings;
 the service stores them and searches by **similarity**, **MMR**, **hybrid**
 (dense + BM25) or **keyword** (BM25), with optional **cross-encoder** (ONNX) or
 **cosine** reranking. Text features are tuned for English.
 
-**Auth.** Every endpoint except `/healthz`, `/readyz` and `/v2/capabilities` needs a
-JWT in one of the configured headers (default `X-Tapis-Token` or
-`Authorization: Bearer`). The username comes from the token only.
+**Auth.** Set by the deployment (`AUTH_PRESET`). When on, every endpoint except
+`/healthz`, `/readyz` and `/v2/capabilities` needs a JWT in the header listed under
+`auth.headers` in `/v2/capabilities`. The username comes from the token only.
 
 **Isolation.** Each user's collections are physically separate. Shared collections,
 declared by the operator, are readable by every user of the tenant and writable by

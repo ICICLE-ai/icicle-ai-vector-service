@@ -1,9 +1,4 @@
-"""BM25 sparse encoding (English) for keyword and hybrid search.
-
-The model is tiny (~10 MB) and loads once per process; encoding runs in the
-CPU pool. Query and document encodings differ (BM25 weights documents by term
-frequency and length; queries are unweighted), so both are exposed.
-"""
+"""English BM25 sparse encoding. Documents and queries are encoded differently; both run in the CPU pool."""
 
 from __future__ import annotations
 

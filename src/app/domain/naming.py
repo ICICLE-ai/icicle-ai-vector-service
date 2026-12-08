@@ -1,12 +1,5 @@
-"""Physical collection names.
-
-    personal:  alice + "biology"         ->  alice_9f2a1c4e7b30__biology
-    shared:    "shared_icicle" (catalog) ->  _shared__shared_icicle
-
-Personal names live in the caller's namespace, so data is physically separate
-per user. Shared names start with ``_``, which ``slugify`` strips from any
-username, so the two can never collide.
-"""
+"""Physical names: ``alice`` + ``biology`` -> ``alice_<hash>__biology``; shared ``docs`` -> ``_shared__docs``.
+Usernames are slugified without a leading ``_``, so the two never collide."""
 
 from __future__ import annotations
 

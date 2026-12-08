@@ -1,11 +1,5 @@
-"""The tenancy boundary, as a backend-neutral filter tree.
-
-Invariant: for a personal target, every filter built here pins ``user_id`` to
-the caller. Only a target resolved from the shared catalog gets a filter
-without that pin. Caller criteria are only ever ANDed in (``must``), so they
-can narrow a result set but never widen it. Store adapters translate the tree;
-they never construct tenancy conditions themselves.
-"""
+"""Tenancy rule. Personal filters always pin ``user_id`` to the caller; caller criteria are ANDed, so they only narrow.
+Stores translate this tree and never build tenancy conditions themselves."""
 
 from __future__ import annotations
 

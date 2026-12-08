@@ -1,10 +1,6 @@
-"""The storage contract. Services depend on this, never on a concrete database.
+"""Storage contract.
 
-To add a backend: implement :class:`VectorStore`, translate
-:mod:`app.domain.filters` into its native filter language, and register a
-factory in :mod:`app.stores.registry`. ``tests/contract`` runs the same suite
-against every registered implementation.
-"""
+New backend: implement ``VectorStore``, translate ``domain.filters``, register in ``stores.registry``."""
 
 from __future__ import annotations
 

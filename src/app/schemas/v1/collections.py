@@ -10,11 +10,7 @@ CollectionDetail = Literal["basic", "full"]
 
 
 class CollectionInfo(BaseModel):
-    """A collection as seen by the requesting user.
-
-    ``points`` counts only the caller's own points, never every user's, so this
-    cannot be used to infer how much data other users hold.
-    """
+    """A collection as the caller sees it. ``points`` counts only the caller's points."""
 
     collection: str
     points: int

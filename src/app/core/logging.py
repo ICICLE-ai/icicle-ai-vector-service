@@ -1,10 +1,4 @@
-"""Logging: UTC ISO-8601 timestamps, request ids, and no user information.
-
-Policy: logs carry request id, route template, status, timings and the scope
-(personal/shared) — never usernames, tenant ids, collection names, query text,
-vectors or client IPs. A redaction filter scrubs physical collection names
-(which embed a username) from any message as a last line of defence.
-"""
+"""UTC ISO-8601 logs with request ids. Never log usernames, tenants, collection names, query text, vectors or IPs."""
 
 from __future__ import annotations
 

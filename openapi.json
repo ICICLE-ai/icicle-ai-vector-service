@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "ICICLE AI Vector Service",
-    "description": "Vector storage and retrieval for ICICLE AI. Clients send pre-computed embeddings;\nthe service stores them and searches by **similarity**, **MMR**, **hybrid**\n(dense + BM25) or **keyword** (BM25), with optional **cross-encoder** (ONNX) or\n**cosine** reranking. Text features are tuned for English.\n\n**Auth.** Every endpoint except `/healthz`, `/readyz` and `/v2/capabilities` needs a\nJWT in one of the configured headers (default `X-Tapis-Token` or\n`Authorization: Bearer`). The username comes from the token only.\n\n**Isolation.** Each user's collections are physically separate. Shared collections,\ndeclared by the operator, are readable by every user of the tenant and writable by\ntheir editors.\n\n**Versions.** `/v2` is current. `/v1` is deprecated and kept for compatibility.\nErrors on `/v2` are RFC 9457 `application/problem+json` with a stable `code`.\n",
+    "description": "Vector storage and retrieval. Clients send pre-computed embeddings;\nthe service stores them and searches by **similarity**, **MMR**, **hybrid**\n(dense + BM25) or **keyword** (BM25), with optional **cross-encoder** (ONNX) or\n**cosine** reranking. Text features are tuned for English.\n\n**Auth.** Set by the deployment (`AUTH_PRESET`). When on, every endpoint except\n`/healthz`, `/readyz` and `/v2/capabilities` needs a JWT in the header listed under\n`auth.headers` in `/v2/capabilities`. The username comes from the token only.\n\n**Isolation.** Each user's collections are physically separate. Shared collections,\ndeclared by the operator, are readable by every user of the tenant and writable by\ntheir editors.\n\n**Versions.** `/v2` is current. `/v1` is deprecated and kept for compatibility.\nErrors on `/v2` are RFC 9457 `application/problem+json` with a stable `code`.\n",
     "version": "2.0.0"
   },
   "paths": {
@@ -1971,7 +1971,7 @@
           "collection"
         ],
         "title": "BulkDeleteRequest",
-        "description": "Delete many of the caller's embeddings in one collection.\n\nExactly one selector must be given: explicit ``ids``, or a\n``topic``/``filter`` predicate. ``all=true`` deletes every point the caller\nowns in the collection."
+        "description": "Delete by exactly one selector: ``ids``, ``topic``/``filter``, or ``all=true``."
       },
       "BulkDeleteResponse": {
         "properties": {
@@ -2130,7 +2130,7 @@
           "points"
         ],
         "title": "CollectionInfo",
-        "description": "A collection as seen by the requesting user.\n\n``points`` counts only the caller's own points, never every user's, so this\ncannot be used to infer how much data other users hold."
+        "description": "A collection as the caller sees it. ``points`` counts only the caller's points."
       },
       "CollectionList": {
         "properties": {
@@ -3803,7 +3803,7 @@
           "rerank_score"
         ],
         "title": "RerankedItem",
-        "description": "A result carrying both the vector score and the reranker's score.\n\n``score`` stays the original cosine similarity from the vector search so\nclients can compare the two rankings; ``rerank_score`` is what the ordering\nis actually based on."
+        "description": "``score`` is the vector score; ``rerank_score`` decides the order."
       },
       "ResultItem": {
         "properties": {

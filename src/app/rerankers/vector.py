@@ -1,13 +1,4 @@
-"""Vector-space reranking.
-
-These methods operate on the embeddings returned by Qdrant — no model runs and the
-raw query text is never needed. For relevance judgement over passage text, see
-:mod:`app.rerankers.onnx`.
-
-The similarity maths is vectorised with NumPy rather than written as Python loops.
-MMR compares every candidate against every already-selected one, which is
-O(top_k^2 * fetch_k * dim) — far too slow in Python to run on the event loop.
-"""
+"""Vector-space reranking (MMR, exact cosine) with NumPy. No model, no query text."""
 
 from __future__ import annotations
 
@@ -18,11 +9,7 @@ import numpy as np
 
 
 def cosine_sim(vec_a: list[float], vec_b: list[float]) -> float:
-    """Cosine similarity between two vectors.
-
-    Kept as a scalar helper for callers and tests; the rerankers below work on
-    whole matrices instead of calling this per pair.
-    """
+    """Cosine similarity of two vectors."""
     dot = 0.0
     norm_a = 0.0
     norm_b = 0.0
@@ -36,12 +23,7 @@ def cosine_sim(vec_a: list[float], vec_b: list[float]) -> float:
 
 
 def _embedding_matrix(candidates: list[dict[str, Any]]) -> np.ndarray | None:
-    """Stack candidate embeddings into an (n, dim) float32 matrix.
-
-    Returns None when the embeddings are missing or ragged — Qdrant enforces one
-    dimension per collection so that should not happen, but a caller that lost
-    vectors somewhere must degrade rather than raise.
-    """
+    """Stack embeddings into (n, dim) float32; None if missing or ragged."""
     vectors = [candidate.get("embedding") or [] for candidate in candidates]
     widths = {len(v) for v in vectors}
     if len(widths) != 1 or widths == {0}:
@@ -50,11 +32,7 @@ def _embedding_matrix(candidates: list[dict[str, Any]]) -> np.ndarray | None:
 
 
 def _unit_rows(matrix: np.ndarray) -> np.ndarray:
-    """Row-normalise so a dot product *is* the cosine similarity.
-
-    Normalising once up front turns every later comparison into a plain matrix
-    multiply, which is the whole point of doing this in NumPy.
-    """
+    """Row-normalise so a dot product is the cosine."""
     norms = np.linalg.norm(matrix, axis=1, keepdims=True)
     # A zero vector has no direction; leave it at zero rather than dividing by 0,
     # which matches cosine_sim() returning 0.0 for that case.
@@ -74,18 +52,7 @@ def mmr_rerank(
     top_k: int,
     lambda_: float,
 ) -> list[dict[str, Any]]:
-    """Maximal Marginal Relevance.
-
-    Greedily picks the candidate maximising
-    ``lambda * relevance - (1 - lambda) * max_similarity_to_already_picked``.
-    This deliberately *trades away* some relevance to avoid near-duplicates:
-    lambda=1.0 is pure relevance (identical to the incoming vector ranking),
-    lambda=0.0 is pure diversity.
-
-    Each round is a single matrix-vector product against the newly selected
-    candidate, with a running maximum — so the similarity of every pair is
-    computed once rather than once per round.
-    """
+    """Maximal Marginal Relevance: lambda=1 is pure relevance, lambda=0 pure diversity."""
     if not candidates:
         return []
 
@@ -130,11 +97,7 @@ def mmr_rerank(
 def _mmr_fallback(
     candidates: list[dict[str, Any]], top_k: int, lambda_: float
 ) -> list[dict[str, Any]]:
-    """Degrade to relevance order when vectors are unusable.
-
-    Without embeddings the diversity term is undefined, so the best available
-    answer is the ranking Qdrant already produced.
-    """
+    """Without vectors, keep the store's relevance order."""
     ordered = sorted(candidates, key=lambda item: item.get("score", 0.0), reverse=True)
     for item in ordered[:top_k]:
         item["rerank_score"] = item.get("score", 0.0)
@@ -146,14 +109,7 @@ def cosine_rescore(
     query_embedding: list[float],
     top_k: int,
 ) -> list[dict[str, Any]]:
-    """Recompute exact cosine similarity against the query and re-sort.
-
-    Qdrant already returns points ordered by cosine distance, so this usually
-    reproduces the same ranking. It remains useful as an exact rescoring step:
-    Qdrant's HNSW search is *approximate*, and this computes the true cosine
-    over the returned vectors, which can reorder near-ties the ANN traversal got
-    slightly wrong.
-    """
+    """Exact cosine against the query, re-sorted. Fixes near-ties from approximate (HNSW) search."""
     if not candidates:
         return []
 

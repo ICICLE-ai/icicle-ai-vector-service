@@ -1,10 +1,4 @@
-"""Cross-encoder reranking on ONNX Runtime (via fastembed), CPU only.
-
-A cross-encoder reads (query, passage) together, so it judges relevance rather
-than vector geometry — one forward pass per candidate, which is why it only
-runs over a shortlist. Inference runs in the CPU pool; a semaphore caps how
-many batches run at once so reranking cannot starve plain searches.
-"""
+"""ONNX cross-encoder reranking (CPU). Runs in the CPU pool; a semaphore caps concurrent batches."""
 
 from __future__ import annotations
 

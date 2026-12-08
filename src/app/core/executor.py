@@ -1,9 +1,4 @@
-"""A bounded thread pool for CPU-bound work, so the event loop never blocks.
-
-Everything heavier than a few microseconds — BM25 encoding, MMR, cosine
-rescoring, cross-encoder inference — goes through :meth:`CpuExecutor.run`.
-NumPy and ONNX Runtime release the GIL, so threads give real parallelism.
-"""
+"""Bounded thread pool for CPU-bound work (BM25, MMR, rescoring, cross-encoder). Keeps the event loop free."""
 
 from __future__ import annotations
 
