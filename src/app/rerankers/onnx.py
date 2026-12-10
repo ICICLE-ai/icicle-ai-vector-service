@@ -1,9 +1,10 @@
-"""ONNX cross-encoder reranking (CPU), run in the CPU pool."""
+"""ONNX cross-encoder reranking (CPU), run in the CPU pool. Scores are sigmoid(logit), in 0–1."""
 
 from __future__ import annotations
 
 import importlib.util
 import logging
+import math
 import threading
 from typing import Any
 
@@ -12,9 +13,17 @@ from ..core.executor import CpuExecutor
 from ..core.settings import canonical_rerank_model
 from .base import CrossEncoder, candidate_text
 
-__all__ = ["OnnxCrossEncoder", "candidate_text", "is_available"]
+__all__ = ["OnnxCrossEncoder", "candidate_text", "is_available", "sigmoid"]
 
 logger = logging.getLogger(__name__)
+
+
+def sigmoid(x: float) -> float:
+    """Logit -> 0–1, order-preserving and overflow-safe."""
+    if x >= 0:
+        return 1.0 / (1.0 + math.exp(-x))
+    z = math.exp(x)
+    return z / (1.0 + z)
 
 
 def is_available() -> bool:
@@ -70,7 +79,7 @@ class OnnxCrossEncoder(CrossEncoder):
         return model
 
     def _score(self, name: str, query: str, passages: list[str]) -> list[float]:
-        return [float(s) for s in self._load(name).rerank(query, passages)]
+        return [sigmoid(float(s)) for s in self._load(name).rerank(query, passages)]
 
     async def _scores(self, model: str, query: str, passages: list[str]) -> list[float]:
         return await self._cpu.run(self._score, model, query, passages)

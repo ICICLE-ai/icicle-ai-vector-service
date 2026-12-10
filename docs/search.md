@@ -98,8 +98,9 @@ Choose per request with `rerank.model` (must be in `RERANK_ALLOWED_MODELS`) or s
 | `jinaai/jina-reranker-v1-tiny-en` | ~130 MB | fast | English, long passages |
 
 Legacy names `cross-encoder/ms-marco-MiniLM-L-6-v2` and `bge-reranker-base` are
-accepted as aliases. `rerank_score` scales differ between models; compare only
-within a response. Candidates beyond `RERANK_MAX_CANDIDATES` are dropped from the
+accepted as aliases. In-process (ONNX) cross-encoder scores pass through a sigmoid, so `rerank_score`
+is always 0–1 and the order is unchanged. Remote rerankers return their own scores
+(usually 0–1). Compare scores only within a response. Candidates beyond `RERANK_MAX_CANDIDATES` are dropped from the
 tail (the least similar) rather than rejected.
 
 ## Filters

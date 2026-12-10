@@ -139,3 +139,20 @@ class TestCrossEncoder:
         await asyncio.gather(*(r.rerank("q", [{"chunks": ["x"]}], 1, "m") for _ in range(3)))
         gaps = [b - a for a, b in zip(starts, starts[1:])]
         assert all(g >= 0.045 for g in gaps)  # serialised by the semaphore
+
+
+class _LogitModel:
+    def rerank(self, query, passages):
+        return [-9.2, 0.0, 7.5, -800.0, 800.0][: len(passages)]
+
+
+async def test_onnx_scores_are_sigmoid_and_keep_order():
+    from src.app.rerankers.onnx import sigmoid
+
+    r = reranker(CpuExecutor(1))
+    r._models[r.default_model] = _LogitModel()
+    cands = [{"id": str(i), "text": "t"} for i in range(5)]
+    out = await r.rerank("q", cands, top_k=5, model=r.default_model)
+    assert [c["id"] for c in out] == ["4", "2", "1", "0", "3"]  # same order as the logits
+    assert all(0.0 <= c["rerank_score"] <= 1.0 for c in out)
+    assert sigmoid(0.0) == 0.5 and sigmoid(7.5) == pytest.approx(0.99945, abs=1e-5)

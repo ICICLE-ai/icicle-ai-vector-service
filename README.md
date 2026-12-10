@@ -178,7 +178,7 @@ Add a `rerank` stage to any search:
  "rerank": {"method": "cross_encoder", "fetch_k": 50}}
 ```
 
-- **`cross_encoder`** reads the query and each passage together, so it judges relevance rather than vector distance. It needs `query_text`. It runs in-process on CPU (ONNX) by default, or on a separate reranking service (below).
+- **`cross_encoder`** reads the query and each passage together, so it judges relevance rather than vector distance. It needs `query_text`. `rerank_score` is 0–1. It runs in-process on CPU (ONNX) by default, or on a separate reranking service (below).
 - **`cosine_rescore`** recomputes exact cosine similarity over the candidates. It needs `query_embedding`.
 
 Choose a model with `rerank.model` from `GET /v2/capabilities`.

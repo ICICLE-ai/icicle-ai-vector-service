@@ -85,7 +85,7 @@ curl -s https://HOST/v2/search \
     {
       "id": "2f6c…",
       "score": 0.0325,
-      "rerank_score": 7.61,
+      "rerank_score": 0.9871,
       "topic": "genetics",
       "text": null,
       "chunks": ["CRISPR-Cas9 off-target activity was measured…"],
@@ -99,8 +99,8 @@ curl -s https://HOST/v2/search \
 ```
 
 `score` is the stage-one score: cosine for dense, BM25 for keyword, RRF for hybrid.
-`rerank_score` is set when MMR or a rerank stage produced the order. Scores are
-comparable only within one response. More in [search.md](search.md).
+`rerank_score` is set when MMR or a rerank stage produced the order. Cross-encoder
+scores are 0–1 (higher = more relevant). Scores are comparable only within one response. More in [search.md](search.md).
 
 ## Embeddings
 
