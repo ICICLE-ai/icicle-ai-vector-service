@@ -54,7 +54,7 @@ class TestSharedCatalog:
 
     def test_names_that_collide_after_slugging(self):
         with pytest.raises(ValidationError, match="same name"):
-            build(shared_collections={"shared-icicle": SPEC, "Shared Icicle": SPEC})
+            build(shared_collections={"shared-docs": SPEC, "Shared Docs": SPEC})
 
     def test_name_without_letters(self):
         with pytest.raises(ValidationError, match="no letters or digits"):
@@ -65,8 +65,8 @@ class TestSharedCatalog:
             build(shared_collections={"s": {**SPEC, "dimension": 9000}})
 
     def test_catalog_lookup(self):
-        catalog = SharedCatalog({"Shared Icicle": SharedCollectionSpec(**SPEC)})
-        assert catalog.get("shared-icicle")[0] == "Shared Icicle"
+        catalog = SharedCatalog({"Shared Docs": SharedCollectionSpec(**SPEC)})
+        assert catalog.get("shared-docs")[0] == "Shared Docs"
         assert catalog.get("other") is None
         assert len(catalog) == 1
 
