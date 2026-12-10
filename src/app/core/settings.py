@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, PrivateAttr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from ..domain.shared import SharedCollectionSpec, validate_catalog
-from .auth_config import AuthConfig, IssuerSpec, Preset, resolve_auth
+from .auth_config import AuthConfig, IssuerSpec, Preset, resolve_auth, split_list
 
 # Variables from older releases. Starting with one set is an error (rather than
 # silently ignoring it), so an un-migrated deployment cannot boot without auth.
@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     qdrant_timeout: int = Field(30, ge=1)
 
     # --- App ---
-    allowed_origins: list[str] = ["*"]
+    allowed_origins: Annotated[list[str], NoDecode] = ["*"]  # "*", comma list or JSON
     v1_sunset: str | None = None  # HTTP-date for the /v1 Sunset header
 
     # --- Auth (resolved in core/auth_config.py) ---
@@ -79,7 +79,7 @@ class Settings(BaseSettings):
     # --- Search / rerank (English text) ---
     sparse_model: str = "Qdrant/bm25"
     rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
-    rerank_allowed_models: list[str] = [
+    rerank_allowed_models: Annotated[list[str], NoDecode] = [  # comma list or JSON
         "Xenova/ms-marco-MiniLM-L-6-v2",
         "BAAI/bge-reranker-base",
     ]
@@ -115,6 +115,11 @@ class Settings(BaseSettings):
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("allowed_origins", "rerank_allowed_models", mode="before")
+    @classmethod
+    def _list(cls, value: object) -> object:
+        return split_list(value) if isinstance(value, str) else value
 
     @field_validator("qdrant_url")
     @classmethod

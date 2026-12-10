@@ -114,9 +114,17 @@ AUTH_ISSUERS=[{"issuer":"https://a.example.org","audience":"vectors"},{"issuer":
 | `WEB_CONCURRENCY` | `2` | Uvicorn worker processes (read by uvicorn itself) |
 | `CPU_POOL_SIZE` | `0` = CPUs ÷ workers | Threads per worker for BM25, MMR and cross-encoder work |
 | `ONNX_THREADS` | `0` = 1 | Intra-op threads per cross-encoder call |
-| `RERANK_CONCURRENCY` | `0` = `CPU_POOL_SIZE` | Concurrent cross-encoder batches per worker |
+| `RERANK_CONCURRENCY` | `0` = `CPU_POOL_SIZE` | Concurrent cross-encoder batches (or remote calls) per worker |
 | `COLLECTION_CACHE_SECONDS` | `30` | Collection-metadata cache; `0` disables |
-| `ALLOWED_ORIGINS` | `["*"]` | CORS |
+| `ALLOWED_ORIGINS` | `*` | Browser origins allowed by CORS: `*`, a comma list, or JSON |
+| `OMP_NUM_THREADS` | `1` (image) | Native OpenMP threads per task. Keep `1`: the CPU pool parallelises |
+| `OPENBLAS_NUM_THREADS` | `1` (image) | NumPy BLAS threads per task (MMR, rescoring). Keep `1` |
+| `TOKENIZERS_PARALLELISM` | `false` (image) | Tokenizer threads per call. Keep `false` |
+
+CORS allows only the token headers in effect (from the preset or `AUTH_HEADERS`) plus
+`Content-Type` and `X-Request-ID`. A browser app that sends `Authorization: Bearer` to a
+`tapis` deployment needs `AUTH_HEADERS=X-Tapis-Token,Authorization`; otherwise its
+preflight is refused.
 
 Sizing guidance is in [operations.md](operations.md#sizing).
 
@@ -126,9 +134,9 @@ Sizing guidance is in [operations.md](operations.md#sizing).
 |---|---|---|
 | `SPARSE_MODEL` | `Qdrant/bm25` | English BM25 |
 | `RERANK_MODEL` | `Xenova/ms-marco-MiniLM-L-6-v2` | Always added to the allowlist |
-| `RERANK_ALLOWED_MODELS` | `["Xenova/ms-marco-MiniLM-L-6-v2","BAAI/bge-reranker-base"]` | Requests may only pick these |
+| `RERANK_ALLOWED_MODELS` | `Xenova/ms-marco-MiniLM-L-6-v2,BAAI/bge-reranker-base` | Comma list or JSON. Requests may only pick these |
 | `RERANK_PRELOAD` | `false` | Load the default model at startup |
-| `RERANK_MAX_CANDIDATES` | `128` | Per-request ceiling |
+| `RERANK_MAX_CANDIDATES` | `128` | Most candidates a cross-encoder scores per request; extras (least similar) are dropped. Caps rerank cost |
 | `RERANK_BACKEND` | `onnx` | `onnx` (in-process CPU), `tei` or `cohere` (remote service) |
 | `RERANK_URL` | unset | Remote endpoint, e.g. `http://reranker:8080/rerank`. Required for `tei`/`cohere`; refused with `onnx` |
 | `RERANK_API_KEY` | unset | Sent as `Authorization: Bearer` to the remote reranker |

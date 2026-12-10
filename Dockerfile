@@ -34,9 +34,13 @@ COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder --chown=app:app /opt/models /opt/models
 
 # uvicorn reads WEB_CONCURRENCY as --workers; each worker loads its own models.
+# Native libs get 1 thread each: the app's CPU pool does the parallelism.
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     WEB_CONCURRENCY=2 \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    TOKENIZERS_PARALLELISM=false \
     FASTEMBED_CACHE_PATH=/opt/models \
     HF_HOME=/opt/models/hf
 

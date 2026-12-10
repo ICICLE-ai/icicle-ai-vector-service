@@ -99,3 +99,15 @@ class TestRequiredAndBlankValues:
     def test_blank_qdrant_url_fails(self):
         with pytest.raises(ValidationError, match="must be set"):
             build(qdrant_url=" ")
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [("*", ["*"]), ('["*"]', ["*"]), ("https://a.org, https://b.org", ["https://a.org", "https://b.org"])],
+)
+def test_list_settings_accept_star_comma_or_json(monkeypatch, raw, expected):
+    monkeypatch.setenv("ALLOWED_ORIGINS", raw)
+    monkeypatch.setenv("RERANK_ALLOWED_MODELS", "BAAI/bge-reranker-base, Xenova/ms-marco-MiniLM-L-6-v2")
+    s = Settings(_env_file=None, qdrant_url="http://q")
+    assert s.allowed_origins == expected
+    assert "BAAI/bge-reranker-base" in s.rerank_allowed_models
