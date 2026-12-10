@@ -31,26 +31,26 @@ async def test_index_backfill_failure_does_not_block(services, monkeypatch):
 
 
 async def test_provisions_shared_collections_idempotently(services):
-    services.catalog = SharedCatalog({"shared_icicle": SPEC})
+    services.catalog = SharedCatalog({"shared_docs": SPEC})
     await main.startup(services)
     await main.startup(services)  # second worker / restart
-    info = await services.store.collection_info("_shared__shared_icicle")
+    info = await services.store.collection_info("_shared__shared_docs")
     assert info.dimension == 4 and info.has_sparse
 
 
 async def test_refuses_a_dimension_change(services):
-    services.catalog = SharedCatalog({"shared_icicle": SPEC})
+    services.catalog = SharedCatalog({"shared_docs": SPEC})
     await svc_collections.provision_shared(services)
     services.catalog = SharedCatalog(
-        {"shared_icicle": SharedCollectionSpec(dimension=8, embedding_model="m", editors=("amit",))}
+        {"shared_docs": SharedCollectionSpec(dimension=8, embedding_model="m", editors=("amit",))}
     )
     with pytest.raises(SystemExit, match="cannot be resized"):
         await svc_collections.provision_shared(services)
 
 
 async def test_warns_about_shadowed_personal_collections(services, caplog):
-    await services.store.create_collection("alice_9f2a1c4e7b30__shared_icicle", 4, sparse=False)
-    services.catalog = SharedCatalog({"shared_icicle": SPEC})
+    await services.store.create_collection("alice_9f2a1c4e7b30__shared_docs", 4, sparse=False)
+    services.catalog = SharedCatalog({"shared_docs": SPEC})
     await svc_collections.provision_shared(services)
     assert "no longer reachable" in caplog.text
     assert "alice" not in caplog.text

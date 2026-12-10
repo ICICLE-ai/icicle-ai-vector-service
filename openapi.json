@@ -106,7 +106,7 @@
                 "hybrid": {
                   "summary": "Hybrid (dense + BM25) with cross-encoder rerank",
                   "value": {
-                    "collection": "shared_icicle",
+                    "collection": "shared_docs",
                     "mode": "hybrid",
                     "query_embedding": [
                       0.12,

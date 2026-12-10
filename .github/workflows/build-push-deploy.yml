@@ -158,9 +158,9 @@ jobs:
             -e AUTH_ISSUER="https://issuer.example.org" \
             -e AUTH_JWKS_URL="https://issuer.example.org/jwks.json" \
             -e AUTH_TENANTS="example" \
-            -e SHARED_COLLECTIONS='{"shared_icicle":{"dimension":768,"embedding_model":"m","editors":["a"]}}' \
+            -e SHARED_COLLECTIONS='{"shared_docs":{"dimension":768,"embedding_model":"m","editors":["a"]}}' \
             ${{ env.REGISTRY }}/${{ steps.tags.outputs.image_name }}:latest \
-            -c "from src.app import __version__; from src.app.main import app; from src.app.core.settings import settings; from src.app.rerankers import is_available; paths = set(app.openapi()['paths']); expected = {'/healthz', '/readyz', '/v2/search', '/v2/capabilities', '/v2/collections', '/v2/collections/{collection}', '/v2/collections/{collection}/embeddings', '/v2/collections/{collection}/embeddings/{embedding_id}', '/v2/collections/{collection}/embeddings:delete', '/v1/retrieve', '/v1/rerank', '/v1/embeddings', '/v1/collections'}; missing = expected - paths; assert not missing, f'missing routes: {missing}'; assert 'shared_icicle' in settings.shared_collections; assert settings.auth_config().preset == 'tapis'; assert is_available(); print(f'v{__version__}: {len(paths)} paths ok, shared={len(settings.shared_collections)}')"
+            -c "from src.app import __version__; from src.app.main import app; from src.app.core.settings import settings; from src.app.rerankers import is_available; paths = set(app.openapi()['paths']); expected = {'/healthz', '/readyz', '/v2/search', '/v2/capabilities', '/v2/collections', '/v2/collections/{collection}', '/v2/collections/{collection}/embeddings', '/v2/collections/{collection}/embeddings/{embedding_id}', '/v2/collections/{collection}/embeddings:delete', '/v1/retrieve', '/v1/rerank', '/v1/embeddings', '/v1/collections'}; missing = expected - paths; assert not missing, f'missing routes: {missing}'; assert 'shared_docs' in settings.shared_collections; assert settings.auth_config().preset == 'tapis'; assert is_available(); print(f'v{__version__}: {len(paths)} paths ok, shared={len(settings.shared_collections)}')"
 
       # On a v*.*.* tag push, populate the repo's "Releases" sidebar with an
       # auto-generated changelog (built from PR titles since the previous tag).

@@ -125,7 +125,7 @@ Shared-collection points also record `updated_by`.
 ```bash
 export BASE_URL=https://HOST TAPIS_TOKENS=tok1,tok2,tok3
 k6 run benchmark/k6/v2_search.js                         # all modes at 50 RPS
-SHARED_COLLECTION=shared_icicle k6 run benchmark/k6/v2_search.js
+SHARED_COLLECTION=shared_docs k6 run benchmark/k6/v2_search.js
 ```
 
 Watch `dropped_iterations` first (the service could not keep up), then p95 per mode.

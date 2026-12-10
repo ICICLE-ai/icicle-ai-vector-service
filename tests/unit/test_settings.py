@@ -20,15 +20,15 @@ class TestSharedCatalog:
         assert build().shared_collections == {}
 
     def test_from_env_json(self, monkeypatch):
-        monkeypatch.setenv("SHARED_COLLECTIONS", json.dumps({"shared_icicle": SPEC}))
-        spec = Settings().shared_collections["shared_icicle"]
+        monkeypatch.setenv("SHARED_COLLECTIONS", json.dumps({"shared_docs": SPEC}))
+        spec = Settings().shared_collections["shared_docs"]
         assert spec.dimension == 768
         assert spec.admins == ("amit", "carol")  # defaults to editors
 
     def test_from_file(self, tmp_path):
         path = tmp_path / "shared.json"
-        path.write_text(json.dumps({"shared_icicle": SPEC}))
-        assert "shared_icicle" in build(shared_collections_file=path).shared_collections
+        path.write_text(json.dumps({"shared_docs": SPEC}))
+        assert "shared_docs" in build(shared_collections_file=path).shared_collections
 
     def test_env_and_file_together_is_an_error(self, tmp_path):
         path = tmp_path / "shared.json"
@@ -50,7 +50,7 @@ class TestSharedCatalog:
     )
     def test_invalid_specs_fail_fast(self, spec, message):
         with pytest.raises(ValidationError, match=message):
-            build(shared_collections={"shared_icicle": spec})
+            build(shared_collections={"shared_docs": spec})
 
     def test_names_that_collide_after_slugging(self):
         with pytest.raises(ValidationError, match="same name"):

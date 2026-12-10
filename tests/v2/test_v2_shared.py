@@ -8,13 +8,13 @@ pytestmark = pytest.mark.asyncio
 
 AMIT = "amit"  # admin + editor
 SPEC = {"dimension": 4, "embedding_model": "test-model", "editors": [AMIT, CAROL], "admins": [AMIT]}
-URL = "/v2/collections/shared_icicle/embeddings"
+URL = "/v2/collections/shared_docs/embeddings"
 
 
 @pytest.fixture
 async def shared(client, declare_shared):
-    await declare_shared(shared_icicle=SPEC)
-    ids = await add(client.as_user(AMIT), "shared_icicle", [{"embedding": vector(), "chunks": ["shared knowledge base"]}])
+    await declare_shared(shared_docs=SPEC)
+    ids = await add(client.as_user(AMIT), "shared_docs", [{"embedding": vector(), "chunks": ["shared knowledge base"]}])
     return ids[0]
 
 
@@ -26,7 +26,7 @@ async def test_everyone_can_search(client, shared):
             {"mode": "mmr", "query_embedding": vector()},
             {"mode": "similarity", "query_embedding": vector(), "query_text": "kb", "rerank": {"method": "cross_encoder"}},
         ):
-            response = await client.as_user(user).post("/v2/search", json={"collection": "shared_icicle", **body})
+            response = await client.as_user(user).post("/v2/search", json={"collection": "shared_docs", **body})
             assert response.status_code == 200, (user, body, response.text)
             assert response.json()["scope"] == "shared"
             assert [r["id"] for r in response.json()["results"]] == [shared]
@@ -34,7 +34,7 @@ async def test_everyone_can_search(client, shared):
 
 async def test_v1_retrieve_reaches_shared_too(client, shared):
     response = await client.as_user(BOB).post(
-        "/v1/retrieve", json={"collection": "shared_icicle", "query_embedding": vector()}
+        "/v1/retrieve", json={"collection": "shared_docs", "query_embedding": vector()}
     )
     assert [r["id"] for r in response.json()["results"]] == [shared]
 
@@ -53,17 +53,17 @@ async def test_access_matrix(client, shared, services, user, write, admin):
         assert new.json()["code"] == "shared_read_only"
         assert (await actor.delete(f"{URL}/{shared}")).status_code == 403
         assert (await actor.post(f"{URL}:delete", json={"ids": [shared]})).status_code == 403
-    wipe = await actor.delete("/v2/collections/shared_icicle")
+    wipe = await actor.delete("/v2/collections/shared_docs")
     assert wipe.status_code == admin
     if admin == 403:
         assert wipe.json()["code"] in ("shared_admin_only", "shared_read_only")
-        assert await services.store.count("_shared__shared_icicle") >= 1
+        assert await services.store.count("_shared__shared_docs") >= 1
 
 
 async def test_admin_delete_empties_but_never_drops(client, shared, services):
-    body = (await client.as_user(AMIT).delete("/v2/collections/shared_icicle")).json()
+    body = (await client.as_user(AMIT).delete("/v2/collections/shared_docs")).json()
     assert body["deleted"] == 1 and body["collection_dropped"] is False
-    assert await services.store.collection_info("_shared__shared_icicle") is not None
+    assert await services.store.collection_info("_shared__shared_docs") is not None
 
 
 async def test_editor_bulk_all_is_admin_only(client, shared):
@@ -81,7 +81,7 @@ async def test_model_and_dimension_are_enforced(client, shared):
     assert wrong_dim.json()["code"] == "vector_dimension_mismatch"
     query = await client.as_user(BOB).post(
         "/v2/search",
-        json={"collection": "shared_icicle", "mode": "similarity", "query_embedding": vector(), "embedding_model": "other"},
+        json={"collection": "shared_docs", "mode": "similarity", "query_embedding": vector(), "embedding_model": "other"},
     )
     assert query.status_code == 409
 
@@ -89,7 +89,7 @@ async def test_model_and_dimension_are_enforced(client, shared):
 async def test_listing_shows_shared_with_permissions(client, shared):
     reader = (await client.as_user(BOB).get("/v2/collections")).json()["collections"]
     assert reader == [
-        {**reader[0], "collection": "shared_icicle", "scope": "shared", "can_write": False,
+        {**reader[0], "collection": "shared_docs", "scope": "shared", "can_write": False,
          "embedding_model": "test-model", "points": 1}
     ]
     assert (await client.as_user(AMIT).get("/v2/collections?scope=shared")).json()["collections"][0]["can_write"]
@@ -112,9 +112,9 @@ async def test_purge_never_touches_shared(client, shared, services):
     await store(client.as_user(AMIT), collection="mine")
     body = (await client.as_user(AMIT).delete("/v2/collections?confirm=true")).json()
     assert body["collections_affected"] == ["mine"]
-    assert await services.store.count("_shared__shared_icicle") == 1
+    assert await services.store.count("_shared__shared_docs") == 1
 
 
 async def test_without_shared_config_the_name_is_just_personal(client):
-    await add(client, "shared_icicle", [{"embedding": vector()}])
-    assert (await client.get("/v2/collections/shared_icicle")).json()["scope"] == "personal"
+    await add(client, "shared_docs", [{"embedding": vector()}])
+    assert (await client.get("/v2/collections/shared_docs")).json()["scope"] == "personal"

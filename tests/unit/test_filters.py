@@ -11,7 +11,7 @@ from src.app.domain.shared import SharedCatalog, SharedCollectionSpec
 
 ALICE = Owner("alice", "icicleai")
 SPEC = SharedCollectionSpec(dimension=4, embedding_model="m", editors=("amit",))
-CATALOG = SharedCatalog({"shared_icicle": SPEC})
+CATALOG = SharedCatalog({"shared_docs": SPEC})
 
 scalars = st.one_of(st.text(max_size=10), st.integers(), st.booleans())
 metadata = st.dictionaries(st.text(min_size=1, max_size=12), st.one_of(scalars, st.lists(scalars, max_size=3)), max_size=4)
@@ -42,13 +42,13 @@ def test_user_id_in_metadata_is_namespaced():
 
 
 def test_shared_target_has_no_owner_pin():
-    target = resolve(ALICE, "shared_icicle", CATALOG)
+    target = resolve(ALICE, "shared_docs", CATALOG)
     assert target.shared
     assert f.for_target(target, ALICE).must == ()
 
 
 def test_shared_resolution_is_slug_insensitive():
-    assert resolve(ALICE, "Shared-Icicle", CATALOG).shared
+    assert resolve(ALICE, "Shared-Docs", CATALOG).shared
 
 
 def test_ids_are_anded_with_ownership():

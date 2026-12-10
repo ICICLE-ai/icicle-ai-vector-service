@@ -1,7 +1,5 @@
 # syntax=docker/dockerfile:1
-#
-# Everything is configured at runtime through environment variables (see
-# .env.example and docs/configuration.md); nothing deployment-specific is baked in.
+# Configured at runtime by env vars only (see .env.example).
 
 # ---- Build stage ----
 FROM python:3.11-slim AS builder
@@ -13,14 +11,12 @@ WORKDIR /build
 COPY pyproject.toml ./
 COPY src/ ./src/
 
-# A venv at a fixed path, copied verbatim to the runtime stage so console-script
-# shebangs (uvicorn) stay valid.
+# Fixed venv path keeps console-script shebangs valid after the copy.
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 RUN pip install . && du -sh /opt/venv
 
-# Optional: pre-download the BM25 encoder and a cross-encoder for clusters
-# without internet access. Otherwise they download on first use (cache below).
+# BAKE_MODELS=1 bundles BM25 + reranker for offline clusters; else downloaded on first use.
 ARG BAKE_MODELS=0
 ARG BAKE_RERANK_MODEL=Xenova/ms-marco-MiniLM-L-6-v2
 ENV FASTEMBED_CACHE_PATH=/opt/models
@@ -37,8 +33,7 @@ RUN groupadd --gid 1000 app && \
 COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder --chown=app:app /opt/models /opt/models
 
-# WEB_CONCURRENCY is read natively by uvicorn (--workers). Each worker is a
-# separate process with its own models and CPU pool; size with CPU_POOL_SIZE.
+# uvicorn reads WEB_CONCURRENCY as --workers; each worker loads its own models.
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     WEB_CONCURRENCY=2 \
@@ -54,7 +49,7 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=4).status==200 else 1)"
 
-# --no-access-log: the app writes its own access log without client IPs or raw paths.
+# The app writes its own access log (no IPs or raw paths).
 ENTRYPOINT ["uvicorn", "src.app.main:app", "--host", "0.0.0.0", "--port", "8000", \
             "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", "*", \
             "--timeout-graceful-shutdown", "20"]

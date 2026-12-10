@@ -122,7 +122,7 @@ flowchart LR
     T[Verified token] --> O["Owner(username, tenant)"]
     O --> R{"Name in<br/>shared catalog?"}
     R -- no --> P["alice_9f2a1c4e7b30__biology<br/>(physically separate)"]
-    R -- yes --> S["_shared__shared_icicle"]
+    R -- yes --> S["_shared__shared_docs"]
     P --> F1["filter: user_id = alice AND criteria"]
     S --> F2["filter: criteria only<br/>(writes need editor, deletes need admin)"]
 ```

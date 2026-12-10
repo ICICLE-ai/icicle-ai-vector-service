@@ -48,13 +48,10 @@ class Settings(BaseSettings):
     qdrant_timeout: int = Field(30, ge=1)
 
     # --- App ---
-    app_env: str = "dev"
     allowed_origins: list[str] = ["*"]
-    v1_sunset: str | None = Field(
-        None, description="HTTP-date sent as the Sunset header on /v1 responses."
-    )
+    v1_sunset: str | None = None  # HTTP-date for the /v1 Sunset header
 
-    # --- Auth (see core/auth_config.py; AUTH_PRESET decides the mode) ---
+    # --- Auth (resolved in core/auth_config.py) ---
     auth_preset: Preset = "none"
     auth_issuer: str | None = None
     auth_jwks_url: str | None = None
@@ -62,7 +59,7 @@ class Settings(BaseSettings):
     auth_audience: str | None = None
     auth_headers: str | None = None  # comma list
     auth_algorithms: str = "RS256"  # comma list
-    auth_username_claim: str | None = None  # comma list, first present wins
+    auth_username_claim: str | None = None  # comma list
     auth_tenant_claim: str | None = None
     auth_required_claims: dict[str, str | list[str]] | None = None
     auth_leeway_seconds: int = Field(30, ge=0)
@@ -70,9 +67,9 @@ class Settings(BaseSettings):
     auth_jwks_min_refresh_seconds: int = Field(30, ge=0)
     auth_http_timeout_seconds: float = Field(5.0, gt=0)
     auth_anonymous_user: str = Field("anonymous", min_length=1)
-    auth_tenants: str | None = None  # comma list; {tenant} in AUTH_ISSUER/AUTH_JWKS_URL expands per entry
+    auth_tenants: str | None = None  # comma list
 
-    # --- Server / performance (0 = size automatically from the CPU limit) ---
+    # --- Performance (0 = sized from the CPU limit) ---
     web_concurrency: int = Field(2, ge=1)
     cpu_pool_size: int = Field(0, ge=0)
     onnx_threads: int = Field(0, ge=0)
@@ -156,7 +153,7 @@ class Settings(BaseSettings):
                 f"Rename retired variables: {', '.join(retired)} (and set AUTH_PRESET). "
                 "See docs/configuration.md#auth."
             )
-        self._auth = resolve_auth(self)  # raises ValueError on misconfiguration
+        self._auth = resolve_auth(self)
         return self
 
     def auth_config(self) -> AuthConfig:

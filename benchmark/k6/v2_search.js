@@ -1,7 +1,7 @@
 // v2 search under load: every mode, optionally against a shared collection.
 //
 //   k6 run benchmark/k6/v2_search.js                          # personal collection per user
-//   SHARED_COLLECTION=shared_icicle k6 run benchmark/k6/v2_search.js
+//   SHARED_COLLECTION=shared_docs k6 run benchmark/k6/v2_search.js
 //
 // setup() seeds POINTS_PER_USER points per token through the batch endpoint
 // (v2 collections get BM25 vectors, so keyword/hybrid work). With

@@ -16,7 +16,7 @@ flowchart LR
     subgraph Admins
         A1[delete the whole collection<br/>delete with all=true]
     end
-    Readers & Editors & Admins --> S[("_shared__shared_icicle")]
+    Readers & Editors & Admins --> S[("_shared__shared_docs")]
 ```
 
 ## Declare one
@@ -24,20 +24,34 @@ flowchart LR
 Set `SHARED_COLLECTIONS` (JSON) on the container and restart:
 
 ```bash
-SHARED_COLLECTIONS={"shared_icicle":{"dimension":768,"embedding_model":"BAAI/bge-base-en-v1.5","editors":["alice","bob"],"admins":["alice"]}}
+SHARED_COLLECTIONS={"shared_docs":{"dimension":768,"embedding_model":"google/embeddinggemma-300m","editors":["alice","bob"],"admins":["alice"]}}
 ```
+
+**Match your embedding source.** The service stores and searches vectors; it never runs
+the embedding model. Set `dimension` to that model's output size (from its model card)
+and `embedding_model` to the name clients send. Uploads of another length, or naming
+another model, are rejected. Models that can shorten their output (Matryoshka) are fine
+if every client uses the same size.
 
 | Field | Required | Meaning |
 |---|---|---|
-| `dimension` | yes | Vector width; fixed once created |
-| `embedding_model` | yes | The model every writer and querier must use |
+| `dimension` | yes | Output size of your embedding model; fixed once the collection holds data |
+| `embedding_model` | yes | Name clients send as `embedding_model`; any other is rejected |
 | `editors` | yes | Usernames (as in the token) allowed to write |
 | `admins` | no | Subset of editors allowed to delete the whole collection; defaults to all editors |
 | `distance` | no | `cosine` (only option) |
 | `read` | no | `tenant` (only option): every authenticated user reads |
 
-Prefer a file? Put the same JSON in a file and set `SHARED_COLLECTIONS_FILE=/path/shared.json`
-(not both).
+Several collections are easier in a mounted file. Set `SHARED_COLLECTIONS_FILE=/config/shared.json`
+(not both):
+
+```json
+{
+  "shared_docs": {"dimension": 768, "embedding_model": "google/embeddinggemma-300m",
+                  "editors": ["alice", "bob", "carol"], "admins": ["alice"]},
+  "lab_papers":  {"dimension": 1024, "embedding_model": "<your model>", "editors": ["dave"]}
+}
+```
 
 **Where to set it**
 
@@ -76,12 +90,12 @@ Clients just pass the shared name as `collection` — the same endpoints, v1 or 
 ```bash
 # Anyone in the tenant
 curl -s https://HOST/v2/search -H "X-Tapis-Token: $TOKEN" -H "Content-Type: application/json" \
-  -d '{"collection":"shared_icicle","mode":"hybrid","query_embedding":[...],"query_text":"soil carbon","top_k":5}'
+  -d '{"collection":"shared_docs","mode":"hybrid","query_embedding":[...],"query_text":"soil carbon","top_k":5}'
 
 # Editors only (others get 403 shared_read_only)
-curl -s -X POST https://HOST/v2/collections/shared_icicle/embeddings -H "X-Tapis-Token: $TOKEN" \
+curl -s -X POST https://HOST/v2/collections/shared_docs/embeddings -H "X-Tapis-Token: $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"items":[{"embedding":[...],"chunks":["..."],"embedding_model":"BAAI/bge-base-en-v1.5"}]}'
+  -d '{"items":[{"embedding":[...],"chunks":["..."],"embedding_model":"google/embeddinggemma-300m"}]}'
 ```
 
 `GET /v2/collections` lists shared collections next to personal ones with

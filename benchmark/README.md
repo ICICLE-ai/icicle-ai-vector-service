@@ -109,7 +109,7 @@ only step 2. Runtime is dominated by the cross-encoders — use `--limit` to bou
 
 ```bash
 k6 run benchmark/k6/v2_search.js                               # 40/30/15/15 similarity/hybrid/keyword/mmr
-SHARED_COLLECTION=shared_icicle k6 run benchmark/k6/v2_search.js
+SHARED_COLLECTION=shared_docs k6 run benchmark/k6/v2_search.js
 ```
 
 Seeds `POINTS_PER_USER` points per token through `POST /v2/collections/{c}/embeddings`

@@ -185,17 +185,24 @@ Choose a model with `rerank.model` from `GET /v2/capabilities`.
 
 ## How to share a collection with everyone in the tenant
 
-Declare it in the environment and restart:
+Declare it in the environment and restart. Without `SHARED_COLLECTIONS` the service runs with personal collections only.
 
 ```bash
-SHARED_COLLECTIONS={"shared_icicle":{"dimension":768,"embedding_model":"BAAI/bge-base-en-v1.5","editors":["alice","bob"],"admins":["alice"]}}
+SHARED_COLLECTIONS={"shared_docs":{"dimension":768,"embedding_model":"google/embeddinggemma-300m","editors":["alice","bob"],"admins":["alice"]}}
 ```
 
-- Every user can search `shared_icicle`.
-- Editors can add, update and delete its points.
-- Admins can empty it.
+`dimension` and `embedding_model` must match the model your clients embed with. The service never runs that model: it rejects vectors of another length, and requests that name a different model.
 
-Clients use the same endpoints with `"collection": "shared_icicle"`. See [docs/shared-collections.md](docs/shared-collections.md).
+| Field | Set it to |
+|---|---|
+| `dimension` | Your model's output size, from its model card (e.g. 768) |
+| `embedding_model` | The model name your clients send as `embedding_model` |
+| `editors` | Usernames (as in the token) who may add, update and delete points |
+| `admins` | Editors who may also empty or delete the collection (default: all editors) |
+
+- Every user can search `shared_docs`.
+- Clients use the same endpoints with `"collection": "shared_docs"`.
+- Several collections, or a mounted file instead (`SHARED_COLLECTIONS_FILE`): see [docs/shared-collections.md](docs/shared-collections.md).
 
 ## How to update and delete
 

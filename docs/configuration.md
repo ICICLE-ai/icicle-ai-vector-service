@@ -143,6 +143,9 @@ Sizing guidance is in [operations.md](operations.md#sizing).
 | `SHARED_COLLECTIONS` | `{}` | JSON object; see [shared-collections.md](shared-collections.md) |
 | `SHARED_COLLECTIONS_FILE` | unset | Path to the same JSON as a file. Not together with the above. |
 
+Each entry's `dimension` and `embedding_model` must match the model clients embed with
+(e.g. `768` / `google/embeddinggemma-300m`). The service never runs that model.
+
 ## Logging
 
 | Variable | Default | Notes |

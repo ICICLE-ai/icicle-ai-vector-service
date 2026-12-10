@@ -98,7 +98,7 @@ async def client(services: Services) -> Client:
 
 @pytest.fixture
 def declare_shared(services: Services):
-    """``await declare_shared(shared_icicle={...})`` installs and provisions a catalog."""
+    """``await declare_shared(shared_docs={...})`` installs and provisions a catalog."""
 
     async def _declare(**specs: dict) -> None:
         services.catalog = SharedCatalog(

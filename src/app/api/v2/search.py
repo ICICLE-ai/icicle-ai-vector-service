@@ -38,7 +38,7 @@ _EXAMPLES = {
     "hybrid": {
         "summary": "Hybrid (dense + BM25) with cross-encoder rerank",
         "value": {
-            "collection": "shared_icicle",
+            "collection": "shared_docs",
             "mode": "hybrid",
             "query_embedding": [0.12, -0.03, 0.88],
             "query_text": "CRISPR off-target effects",
