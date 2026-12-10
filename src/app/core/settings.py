@@ -85,6 +85,10 @@ class Settings(BaseSettings):
     ]
     rerank_preload: bool = False
     rerank_max_candidates: int = Field(128, ge=1)
+    rerank_backend: Literal["onnx", "tei", "cohere"] = "onnx"  # tei/cohere = remote service
+    rerank_url: str | None = None  # full endpoint, e.g. http://reranker:8080/rerank
+    rerank_api_key: str | None = None
+    rerank_timeout_seconds: float = Field(10.0, gt=0)
 
     # --- Storage ---
     drop_empty_collections: bool = True
@@ -105,7 +109,8 @@ class Settings(BaseSettings):
 
     @field_validator(
         "qdrant_api_key", "auth_issuer", "auth_jwks_url", "auth_audience", "auth_headers",
-        "auth_username_claim", "auth_tenant_claim", "auth_tenants", "v1_sunset", "shared_collections_file", mode="before",
+        "auth_username_claim", "auth_tenant_claim", "auth_tenants", "v1_sunset", "shared_collections_file", "rerank_url", "rerank_api_key",
+        mode="before",
     )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
@@ -118,16 +123,6 @@ class Settings(BaseSettings):
             raise ValueError("must be set.")
         return value.strip()
 
-    @field_validator("rerank_model")
-    @classmethod
-    def _canonical_model(cls, value: str) -> str:
-        return canonical_rerank_model(value)
-
-    @field_validator("rerank_allowed_models")
-    @classmethod
-    def _canonical_allowed(cls, value: list[str]) -> list[str]:
-        return list(dict.fromkeys(canonical_rerank_model(v) for v in value))
-
     @field_validator("log_level", mode="before")
     @classmethod
     def _upper_level(cls, value: object) -> object:
@@ -135,6 +130,15 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check(self) -> "Settings":
+        if self.rerank_backend == "onnx":
+            if self.rerank_url:
+                raise ValueError("RERANK_URL is set but RERANK_BACKEND is onnx; set RERANK_BACKEND=tei or cohere.")
+            # Legacy names map to ONNX ids; remote servers keep the name as given.
+            self.rerank_model = canonical_rerank_model(self.rerank_model)
+            self.rerank_allowed_models = [canonical_rerank_model(v) for v in self.rerank_allowed_models]
+        elif not self.rerank_url:
+            raise ValueError(f"RERANK_BACKEND={self.rerank_backend} needs RERANK_URL.")
+        self.rerank_allowed_models = list(dict.fromkeys(self.rerank_allowed_models))
         if self.rerank_model not in self.rerank_allowed_models:
             self.rerank_allowed_models = [self.rerank_model, *self.rerank_allowed_models]
         if self.shared_collections_file is not None:

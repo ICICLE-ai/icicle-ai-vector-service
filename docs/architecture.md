@@ -56,7 +56,7 @@ flowchart TB
     subgraph Ports["interfaces"]
         VS["stores/base.VectorStore"]
         SE["encoders.SparseEncoder"]
-        RR["rerankers (ONNX, vector)"]
+        RR["rerankers (ONNX, HTTP, vector)"]
     end
     subgraph Adapters
         Q["stores/qdrant"]
@@ -176,7 +176,7 @@ src/app/
   services/          container, targets, search, embeddings, collections
   stores/            base (interface), registry, qdrant/
   encoders/          BM25 sparse encoder
-  rerankers/         ONNX cross-encoder, MMR and cosine rescoring
+  rerankers/         cross-encoders (ONNX in-process, HTTP remote), MMR, cosine rescoring
   retrieval/         RRF fusion fallback
   schemas/           common, v1/ (frozen), v2/
 ```

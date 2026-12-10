@@ -178,10 +178,31 @@ Add a `rerank` stage to any search:
  "rerank": {"method": "cross_encoder", "fetch_k": 50}}
 ```
 
-- **`cross_encoder`** reads the query and each passage together with an ONNX model, so it judges relevance rather than vector distance. It needs `query_text`.
+- **`cross_encoder`** reads the query and each passage together, so it judges relevance rather than vector distance. It needs `query_text`. It runs in-process on CPU (ONNX) by default, or on a separate reranking service (below).
 - **`cosine_rescore`** recomputes exact cosine similarity over the candidates. It needs `query_embedding`.
 
 Choose a model with `rerank.model` from `GET /v2/capabilities`.
+
+## How to use an external reranker (CPU or GPU service)
+
+Point the service at any reranking server that speaks one of two common APIs:
+
+```bash
+# Text Embeddings Inference (POST /rerank)
+RERANK_BACKEND=tei
+RERANK_URL=http://reranker:8080/rerank
+RERANK_MODEL=BAAI/bge-reranker-base   # the model that server hosts
+
+# vLLM, Infinity, Jina or Cohere (POST /v1/rerank)
+RERANK_BACKEND=cohere
+RERANK_URL=http://reranker:8000/v1/rerank
+RERANK_MODEL=BAAI/bge-reranker-base
+RERANK_API_KEY=<optional bearer token>
+```
+
+- The API and requests stay the same. Only the place where scoring runs changes.
+- If the reranker is down or times out (`RERANK_TIMEOUT_SECONDS`, default 10), a cross-encoder rerank request answers `503`. Searches without rerank are unaffected.
+- `tei` hosts one model, so only `RERANK_MODEL` can be requested. With `cohere`, requests can pick any model in `RERANK_ALLOWED_MODELS`.
 
 ## How to share a collection with everyone in the tenant
 
@@ -226,7 +247,8 @@ curl -s -X DELETE "localhost:8000/v2/collections?confirm=true" -H "Authorization
 
 1. Use the published image `ghcr.io/icicle-ai/icicle-ai-vector-service:<version>`.
 2. Set the environment variables from `.env.example` on the pod. For Tapis that means `AUTH_PRESET=tapis` plus `AUTH_ISSUER`, `AUTH_JWKS_URL` and `AUTH_TENANTS`. Pods upgraded from v1 **must rename** `TAPIS_ISSUER` → `AUTH_ISSUER`, `TAPIS_JWKS_URL` → `AUTH_JWKS_URL`, `TAPIS_TENANT_ID` → `AUTH_TENANTS` and add `AUTH_PRESET=tapis`. Startup refuses to run while an old name is set, rather than starting without authentication.
-3. Restart. The pod is ready when `/readyz` returns `200`.
+3. Set `WEB_CONCURRENCY` (default `2`). Start with `1`, load-test, then try `2` (see [Design choices](#design-choices)).
+4. Restart. The pod is ready when `/readyz` returns `200`.
 
 Sizing (workers, CPU pool, memory), logging and upgrade notes are in [docs/operations.md](docs/operations.md).
 
@@ -262,6 +284,7 @@ flowchart LR
     S --> VS{{VectorStore interface}}
     VS --> Q[(Qdrant)]
     S --> P[[CPU pool<br/>BM25 · MMR · ONNX cross-encoder]]
+    S -. optional .-> R[(Reranker service<br/>TEI · vLLM · Infinity)]
 ```
 
 - Routes call services.
@@ -270,6 +293,21 @@ flowchart LR
 - By default the image runs two uvicorn workers.
 
 More in [docs/architecture.md](docs/architecture.md).
+
+## Design choices
+
+| Choice | Why | Trade-off / when to change |
+|---|---|---|
+| A stateless service in front of the vector database | Adds per-user isolation, shared-collection roles, hybrid search and reranking from your login tokens. Qdrant alone has one key that sees all data | One extra hop (a few ms). Scale the service and the database separately |
+| The database behind an interface (`VectorStore`) | Swapping Qdrant for another database is one adapter plus a passing contract test | Features a database lacks fall back to the service or answer `501` |
+| One physical collection per user and name | Strong isolation; deleting a user's data is dropping their collections | Many users × collections strains Qdrant; then move to one collection with a tenant field |
+| Clients send vectors; the service never embeds | Any embedding model works, and no GPU is needed here | Shared collections must declare the clients' model and dimension |
+| Reranker in-process on CPU (ONNX) by default | No extra service, no network, runs anywhere; small models are fast on a shortlist | Each worker loads its own copy. Use an external reranker for GPUs, big models or heavy traffic |
+| Cheap math (BM25, MMR, RRF) stays in-process | Milliseconds of work; a network hop would cost more | — |
+| CPU work in a bounded thread pool | The event loop keeps serving while models run | Pool size = CPU limit ÷ workers, set automatically |
+| `WEB_CONCURRENCY` workers (default 2) | A second event loop uses another core for parsing and validation | Memory: every worker holds its own models. Start with 1, measure, then try 2 |
+| All configuration from env; auth by preset | One image deploys anywhere without code changes | Misconfiguration fails at startup, not at request time |
+| English only (BM25, rerank models) | Matches the models shipped | Other languages need other models |
 
 ## How user isolation works
 

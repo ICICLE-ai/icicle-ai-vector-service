@@ -61,6 +61,13 @@ Each worker is a separate process with its own models and pool.
 | 8 | 2 | 4 | 1 | Rerank-heavy: same; search-heavy: `WEB_CONCURRENCY=4`, pool 2 |
 | 16 | 4 | 4 | 1 | |
 
+**Finding the right worker count:** start with `WEB_CONCURRENCY=1`, run
+`benchmark/k6/v2_search.js` at your expected load (with and without rerank), then
+repeat with `2`. Keep `2` only if p95 latency improves and memory fits.
+
+With `RERANK_BACKEND=tei|cohere` no reranker is loaded in the pod, so workers cost
+only the base process and BM25.
+
 Rule of thumb: `WEB_CONCURRENCY × CPU_POOL_SIZE × ONNX_THREADS ≈ CPUs`. Leaving
 the `0` defaults derives the pool from the container's cgroup CPU limit.
 

@@ -3,7 +3,6 @@
 from fastapi import APIRouter, Depends
 
 from ... import __version__
-from ...rerankers import is_available
 from ...schemas.v2.collections import (
     AuthInfo,
     Capabilities,
@@ -51,10 +50,10 @@ async def capabilities(svc: Services = Depends(get_services)) -> Capabilities:
         rerank_methods=[
             RerankMethodInfo(
                 name="cross_encoder",
-                available=is_available(),
+                available=svc.reranker.available,
                 requires_query_text=True,
                 requires_query_embedding=False,
-                description="ONNX cross-encoder over (query, passage) pairs. Most accurate, slowest.",
+                description="Cross-encoder over (query, passage) pairs (ONNX in-process or a remote service). Most accurate, slowest.",
             ),
             RerankMethodInfo(
                 name="cosine_rescore",

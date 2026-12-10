@@ -11,6 +11,8 @@ from ..core.settings import Settings
 from ..domain.models import CollectionInfo
 from ..domain.shared import SharedCatalog
 from ..encoders.sparse import Bm25Encoder, SparseEncoder
+from ..rerankers.base import CrossEncoder
+from ..rerankers.http import HttpCrossEncoder
 from ..rerankers.onnx import OnnxCrossEncoder
 from ..stores.base import VectorStore
 from ..stores.registry import build_store
@@ -49,12 +51,31 @@ class Services:
     catalog: SharedCatalog
     cpu: CpuExecutor
     sparse: SparseEncoder
-    reranker: OnnxCrossEncoder
+    reranker: CrossEncoder
     collections: CollectionCache
 
     async def close(self) -> None:
+        await self.reranker.close()
         await self.store.close()
         self.cpu.shutdown()
+
+
+def build_reranker(settings: Settings, cpu: CpuExecutor, pool: int) -> CrossEncoder:
+    common = dict(
+        default_model=settings.rerank_model,
+        allowed_models=settings.rerank_allowed_models,
+        concurrency=settings.rerank_concurrency or pool,
+        max_candidates=settings.rerank_max_candidates,
+    )
+    if settings.rerank_backend == "onnx":
+        return OnnxCrossEncoder(cpu, threads=settings.onnx_threads or 1, **common)
+    return HttpCrossEncoder(
+        url=settings.rerank_url or "",
+        api_format=settings.rerank_backend,
+        timeout=settings.rerank_timeout_seconds,
+        api_key=settings.rerank_api_key,
+        **common,
+    )
 
 
 def build_services(settings: Settings, store: VectorStore | None = None) -> Services:
@@ -67,14 +88,7 @@ def build_services(settings: Settings, store: VectorStore | None = None) -> Serv
         catalog=SharedCatalog(settings.shared_collections),
         cpu=cpu,
         sparse=Bm25Encoder(cpu, settings.sparse_model),
-        reranker=OnnxCrossEncoder(
-            cpu,
-            default_model=settings.rerank_model,
-            allowed_models=settings.rerank_allowed_models,
-            threads=settings.onnx_threads or 1,
-            concurrency=settings.rerank_concurrency or pool,
-            max_candidates=settings.rerank_max_candidates,
-        ),
+        reranker=build_reranker(settings, cpu, pool),
         collections=CollectionCache(store, settings.collection_cache_seconds),
     )
 
@@ -85,5 +99,6 @@ def describe(services: Services) -> dict[str, Any]:
         "store": services.store.capabilities.backend,
         "cpu_pool": services.cpu.max_workers,
         "shared_collections": len(services.catalog),
+        "rerank_backend": services.reranker.backend,
         "rerank_model": services.reranker.default_model,
     }

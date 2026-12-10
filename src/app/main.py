@@ -19,7 +19,6 @@ from .api.v2 import router as v2_router
 from .core.logging import configure_logging
 from .core.security import Authenticator, AuthStartupError
 from .core.settings import Settings, settings
-from .rerankers import is_available
 from .schemas.common import HealthResponse
 from .services.collections import backfill_indexes, provision_shared
 from .services.container import Services, build_services, describe
@@ -67,7 +66,7 @@ async def startup(services: Services) -> None:
     except Exception as exc:
         logger.warning("Could not verify payload indexes (continuing): %s", type(exc).__name__)
     await provision_shared(services)
-    if services.settings.rerank_preload and is_available():
+    if services.settings.rerank_preload and services.reranker.available:
         await services.reranker.preload()
     logger.info("Ready: %s", describe(services))
 
@@ -127,7 +126,7 @@ def create_app(config: Settings = settings) -> FastAPI:
             status="ok",
             version=__version__,
             qdrant="ok" if await svc.store.health() else "unreachable",
-            cross_encoder=is_available(),
+            cross_encoder=svc.reranker.available,
         )
 
     @app.get("/readyz", tags=["health"], summary="Readiness: 200 only when the store answers")

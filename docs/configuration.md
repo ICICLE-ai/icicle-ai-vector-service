@@ -129,6 +129,13 @@ Sizing guidance is in [operations.md](operations.md#sizing).
 | `RERANK_ALLOWED_MODELS` | `["Xenova/ms-marco-MiniLM-L-6-v2","BAAI/bge-reranker-base"]` | Requests may only pick these |
 | `RERANK_PRELOAD` | `false` | Load the default model at startup |
 | `RERANK_MAX_CANDIDATES` | `128` | Per-request ceiling |
+| `RERANK_BACKEND` | `onnx` | `onnx` (in-process CPU), `tei` or `cohere` (remote service) |
+| `RERANK_URL` | unset | Remote endpoint, e.g. `http://reranker:8080/rerank`. Required for `tei`/`cohere`; refused with `onnx` |
+| `RERANK_API_KEY` | unset | Sent as `Authorization: Bearer` to the remote reranker |
+| `RERANK_TIMEOUT_SECONDS` | `10` | Remote call timeout; failures answer `503` |
+
+With a remote backend, `RERANK_MODEL` is passed as given (no ONNX aliasing), `RERANK_PRELOAD`
+and `ONNX_THREADS` do nothing, and `tei` allows only `RERANK_MODEL`.
 
 ## Storage
 

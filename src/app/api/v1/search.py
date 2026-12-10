@@ -2,9 +2,7 @@
 
 from fastapi import APIRouter, Depends
 
-from ...core.settings import settings
 from ...domain.models import Criteria, Owner
-from ...rerankers import is_available
 from ...schemas.v1 import (
     RerankedItem,
     RerankMethodInfo,
@@ -51,7 +49,7 @@ async def retrieve(
 
 
 @router.get("/rerank/methods", response_model=RerankMethodList, summary="List available rerank methods")
-async def rerank_methods() -> RerankMethodList:
+async def rerank_methods(svc: Services = Depends(get_services)) -> RerankMethodList:
     return RerankMethodList(
         methods=[
             RerankMethodInfo(
@@ -72,14 +70,14 @@ async def rerank_methods() -> RerankMethodList:
             RerankMethodInfo(
                 name="cross_encoder",
                 kind="cross-encoder",
-                available=is_available(),
+                available=svc.reranker.available,
                 requires_query_text=True,
-                description="Scores query text against each passage with an ONNX cross-encoder. "
+                description="Scores query text against each passage with a cross-encoder. "
                 "Judges relevance rather than geometry; the slowest method.",
             ),
         ],
-        default_model=settings.rerank_model,
-        allowed_models=settings.rerank_allowed_models,
+        default_model=svc.reranker.default_model,
+        allowed_models=svc.reranker.allowed_models,
     )
 
 
