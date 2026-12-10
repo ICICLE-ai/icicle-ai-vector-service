@@ -15,7 +15,7 @@ brew install k6                       # https://grafana.com/docs/k6/latest/set-u
 uv pip install -e ".[rerank,dev]" --extra-index-url https://download.pytorch.org/whl/cpu
 uv pip install pandas matplotlib requests
 
-export BASE_URL=https://icicleaivecserver.pods.icicleai.tapis.io
+export BASE_URL=https://<your-deployment-host>
 export TAPIS_TOKEN=eyJhbGciOi...      # no surrounding whitespace
 ```
 

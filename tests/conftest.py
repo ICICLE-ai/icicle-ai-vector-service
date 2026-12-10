@@ -19,8 +19,8 @@ import pytest_asyncio
 
 os.environ.setdefault("QDRANT_URL", "http://localhost:6333")
 os.environ.setdefault("AUTH_PRESET", "tapis")
-os.environ.setdefault("AUTH_ISSUER", "https://example.tapis.io/v3/tokens")
-os.environ.setdefault("AUTH_JWKS_URL", "https://example.tapis.io/jwks.json")
+os.environ.setdefault("AUTH_ISSUER", "https://issuer.example.org")
+os.environ.setdefault("AUTH_JWKS_URL", "https://issuer.example.org/jwks.json")
 os.environ.setdefault("AUTH_TENANTS", "icicleai")
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -6,7 +6,7 @@
 # plot.py turns into figures. The run id is a timestamp, so runs never overwrite
 # each other and can be compared afterwards.
 #
-#   export BASE_URL=https://icicleaivecserver.pods.icicleai.tapis.io
+#   export BASE_URL=https://<your-deployment-host>
 #   export TAPIS_TOKEN=...                 # or TAPIS_TOKENS=t1,t2,t3
 #   ./benchmark/scripts/run.sh             # everything
 #   ./benchmark/scripts/run.sh mixed       # one scenario
@@ -18,7 +18,7 @@ K6_DIR="$HERE/k6"
 RUN_ID="${RUN_ID:-$(date +%Y%m%d-%H%M%S)}"
 OUT="$HERE/results/$RUN_ID"
 
-: "${BASE_URL:?set BASE_URL, e.g. https://icicleaivecserver.pods.icicleai.tapis.io}"
+: "${BASE_URL:?set BASE_URL, e.g. https://<your-deployment-host>}"
 if [[ -z "${TAPIS_TOKEN:-}${TAPIS_TOKENS:-}" ]]; then
   echo "error: set TAPIS_TOKEN (or TAPIS_TOKENS for several users)" >&2
   exit 1

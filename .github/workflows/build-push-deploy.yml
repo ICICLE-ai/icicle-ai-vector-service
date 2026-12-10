@@ -48,8 +48,8 @@ jobs:
           FASTEMBED_CACHE_PATH: ${{ runner.temp }}/fastembed
           QDRANT_URL: http://localhost:6333
           AUTH_PRESET: tapis
-          AUTH_ISSUER: https://example.tapis.io/v3/tokens
-          AUTH_JWKS_URL: https://example.tapis.io/v3/tokens/.well-known/jwks.json
+          AUTH_ISSUER: https://issuer.example.org
+          AUTH_JWKS_URL: https://issuer.example.org/jwks.json
           AUTH_TENANTS: icicleai
         run: pytest -q --cov
 

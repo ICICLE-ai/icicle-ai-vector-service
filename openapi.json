@@ -4694,10 +4694,6 @@
   ],
   "servers": [
     {
-      "url": "https://icicleaivecserver.pods.icicleai.tapis.io",
-      "description": "Production (ICICLE AI Tapis pod)"
-    },
-    {
       "url": "http://localhost:8000",
       "description": "Local development"
     }

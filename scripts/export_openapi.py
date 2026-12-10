@@ -21,7 +21,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "openapi.json"
 
 SERVERS = [
-    {"url": "https://icicleaivecserver.pods.icicleai.tapis.io", "description": "Production (ICICLE AI Tapis pod)"},
     {"url": "http://localhost:8000", "description": "Local development"},
 ]
 

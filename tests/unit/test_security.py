@@ -103,13 +103,13 @@ class TestPresetsAndOverrides:
     def test_tenant_placeholder_expands_to_one_issuer_per_tenant(self):
         cfg = config(
             auth_preset="tapis",
-            auth_issuer="https://{tenant}.tapis.io/v3/tokens",
-            auth_jwks_url="https://{tenant}.tapis.io/v3/jwks",
+            auth_issuer="https://{tenant}.idp.example.org/v3/tokens",
+            auth_jwks_url="https://{tenant}.idp.example.org/v3/jwks",
             auth_tenants="icicleai,tacc",
         )
         assert [(i.issuer, i.jwks_url) for i in cfg.issuers] == [
-            ("https://icicleai.tapis.io/v3/tokens", "https://icicleai.tapis.io/v3/jwks"),
-            ("https://tacc.tapis.io/v3/tokens", "https://tacc.tapis.io/v3/jwks"),
+            ("https://icicleai.idp.example.org/v3/tokens", "https://icicleai.idp.example.org/v3/jwks"),
+            ("https://tacc.idp.example.org/v3/tokens", "https://tacc.idp.example.org/v3/jwks"),
         ]
 
     def test_explicit_values_override_the_preset(self):
