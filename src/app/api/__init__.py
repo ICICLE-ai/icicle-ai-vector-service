@@ -1,1 +1,1 @@
-"""HTTP layer. One subpackage per API version."""
+"""HTTP layer: dependencies, errors, middleware and the versioned routers."""

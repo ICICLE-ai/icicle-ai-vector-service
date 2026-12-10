@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.app.reranking.vector import cosine_rescore, cosine_sim, mmr_rerank
+from src.app.rerankers.vector import cosine_rescore, cosine_sim, mmr_rerank
 
 
 def candidate(id_: str, score: float, embedding: list[float], text: str = "t") -> dict:

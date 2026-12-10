@@ -22,7 +22,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from src.app.reranking.vector import mmr_rerank as mmr_vectorised  # noqa: E402
+from src.app.rerankers.vector import mmr_rerank as mmr_vectorised  # noqa: E402
 
 
 def cosine_scalar(a: list[float], b: list[float]) -> float:

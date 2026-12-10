@@ -1,5 +1,10 @@
-# Environment secrets
+# Environment secrets and keys
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
 
 # Python
 __pycache__/
@@ -17,6 +22,11 @@ build/
 *.swp
 *.swo
 *~
+
+# Logs and local model caches
+*.log
+models/
+*.onnx
 
 # OS
 .DS_Store
@@ -38,6 +48,12 @@ agents.md
 coverage.xml
 htmlcov/
 .pytest_cache/
+.hypothesis/
+.ruff_cache/
+.mypy_cache/
+
+# Local agent / editor state
+.claude/
 
 # Benchmark run data and cached corpora (regenerable; the harness itself is tracked)
 benchmark/results/

@@ -1,26 +1,9 @@
-"""``/v1/embeddings`` — create, read, update and delete individual embeddings.
+"""``/v1/embeddings`` (deprecated; see ``/v2/collections/{collection}/embeddings``)."""
 
-Every handler derives ``user_id`` from the verified Tapis token; it is never
-accepted from the client. The CRUD layer then scopes each Qdrant operation to
-that user, so a caller cannot read or mutate a point they do not own.
-"""
+from fastapi import APIRouter, Depends, Query, status
 
-import logging
-
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from qdrant_client import AsyncQdrantClient
-
-from ...core import UserContext, get_current_user
-from ...db import get_qdrant_client
-from ...db.naming import Owner
-from ...db.repository import (
-    bulk_delete_embeddings,
-    create_embedding,
-    delete_embedding,
-    get_embedding,
-    update_embedding,
-)
-from ...schemas import (
+from ...domain.models import Criteria, Owner
+from ...schemas.v1 import (
     BulkDeleteRequest,
     BulkDeleteResponse,
     DeleteResponse,
@@ -28,164 +11,83 @@ from ...schemas import (
     EmbeddingRecord,
     EmbeddingUpdate,
 )
+from ...services import embeddings as svc_embeddings
+from ...services.container import Services
+from ..deps import get_owner, get_services
 
-logger = logging.getLogger(__name__)
-
-router = APIRouter(prefix="/embeddings", tags=["embeddings"])
+router = APIRouter(prefix="/embeddings", tags=["v1: embeddings"])
 
 
 @router.post(
-    "",
-    response_model=EmbeddingRecord,
-    status_code=status.HTTP_201_CREATED,
-    summary="Store an embedding",
+    "", response_model=EmbeddingRecord, status_code=status.HTTP_201_CREATED, summary="Store an embedding"
 )
 async def store_embedding(
     payload: EmbeddingCreate,
-    client: AsyncQdrantClient = Depends(get_qdrant_client),
-    current_user: UserContext = Depends(get_current_user),
+    svc: Services = Depends(get_services),
+    owner: Owner = Depends(get_owner),
 ) -> EmbeddingRecord:
-    data = payload.model_dump(by_alias=True)
-    logger.info(
-        "Creating embedding for user '%s' (collection: %s, topic: %s, model: %s, dims: %d)",
-        current_user.username,
-        payload.collection,
-        payload.topic,
-        payload.embedding_model,
-        len(payload.embedding),
+    item = svc_embeddings.NewEmbedding(
+        embedding=payload.embedding,
+        chunks=payload.chunks,
+        embedding_model=payload.embedding_model,
+        topic=payload.topic,
+        token_ids=payload.token_ids,
+        metadata=payload.metadata,
     )
-    record = await create_embedding(client, Owner.from_context(current_user), data)
-    logger.info("Created embedding %s for user '%s'", record["id"], current_user.username)
-    return EmbeddingRecord(**record)
+    _, records = await svc_embeddings.create_many(svc, owner, payload.collection, [item])
+    return EmbeddingRecord(**records[0])
 
 
 @router.post(
-    "/bulk-delete",
-    response_model=BulkDeleteResponse,
-    summary="Delete many embeddings in one collection",
+    "/bulk-delete", response_model=BulkDeleteResponse, summary="Delete many embeddings in one collection"
 )
 async def bulk_delete(
     payload: BulkDeleteRequest,
-    client: AsyncQdrantClient = Depends(get_qdrant_client),
-    current_user: UserContext = Depends(get_current_user),
+    svc: Services = Depends(get_services),
+    owner: Owner = Depends(get_owner),
 ) -> BulkDeleteResponse:
-    """Delete by explicit ids, by topic/metadata predicate, or everything in the collection.
-
-    Uses POST rather than DELETE because the selector is a request body, which
-    DELETE cannot carry portably. Only the caller's own points are ever removed.
-    """
-    logger.info(
-        "Bulk delete for user '%s' (collection: %s, ids: %s, topic: %s, all: %s)",
-        current_user.username,
-        payload.collection,
-        len(payload.ids) if payload.ids else 0,
-        payload.topic,
-        payload.all,
+    """By explicit ids, by topic/metadata predicate, or ``all``. Only the caller's points."""
+    criteria = Criteria(
+        topic=payload.topic, metadata=payload.filter.conditions if payload.filter else {}
     )
-    deleted, dropped = await bulk_delete_embeddings(
-        client,
-        Owner.from_context(current_user),
-        payload.collection,
-        ids=payload.ids,
-        topic=payload.topic,
-        metadata_filter=payload.filter,
-        delete_all=payload.all,
-    )
-    logger.info(
-        "Bulk deleted %d embeddings for user '%s' from '%s' (collection dropped: %s)",
-        deleted,
-        current_user.username,
-        payload.collection,
-        dropped,
+    _, deleted, dropped = await svc_embeddings.bulk_delete(
+        svc, owner, payload.collection, ids=payload.ids, criteria=criteria, delete_all=payload.all
     )
     return BulkDeleteResponse(
-        user_id=current_user.username,
-        collection=payload.collection,
-        deleted=deleted,
-        collection_dropped=dropped,
+        user_id=owner.username, collection=payload.collection, deleted=deleted, collection_dropped=dropped
     )
 
 
-@router.get(
-    "/{embedding_id}", response_model=EmbeddingRecord, summary="Get one embedding"
-)
+@router.get("/{embedding_id}", response_model=EmbeddingRecord, summary="Get one embedding")
 async def read_embedding(
     embedding_id: str,
     collection: str = Query(..., description="Collection the embedding belongs to"),
-    client: AsyncQdrantClient = Depends(get_qdrant_client),
-    current_user: UserContext = Depends(get_current_user),
+    svc: Services = Depends(get_services),
+    owner: Owner = Depends(get_owner),
 ) -> EmbeddingRecord:
-    record = await get_embedding(
-        client, Owner.from_context(current_user), collection, embedding_id
-    )
-    if record is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Embedding '{embedding_id}' not found in collection '{collection}'.",
-        )
+    _, record = await svc_embeddings.get(svc, owner, collection, embedding_id)
     return EmbeddingRecord(**record)
 
 
-@router.put(
-    "/{embedding_id}", response_model=EmbeddingRecord, summary="Update an embedding"
-)
+@router.put("/{embedding_id}", response_model=EmbeddingRecord, summary="Update an embedding")
 async def update_user_embedding(
     embedding_id: str,
     payload: EmbeddingUpdate,
     collection: str = Query(..., description="Collection the embedding belongs to"),
-    client: AsyncQdrantClient = Depends(get_qdrant_client),
-    current_user: UserContext = Depends(get_current_user),
+    svc: Services = Depends(get_services),
+    owner: Owner = Depends(get_owner),
 ) -> EmbeddingRecord:
-    updates = payload.model_dump(by_alias=True, exclude_none=True)
-    logger.info(
-        "Updating embedding %s for user '%s' in collection '%s' (fields: %s)",
-        embedding_id,
-        current_user.username,
-        collection,
-        list(updates.keys()),
-    )
-    record = await update_embedding(
-        client, Owner.from_context(current_user), collection, embedding_id, updates
-    )
-    if record is None:
-        # Either the embedding does not exist or it belongs to someone else.
-        # Both answer 404: distinguishing them would leak that an id is in use.
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Embedding '{embedding_id}' not found in collection '{collection}'.",
-        )
-    logger.info("Updated embedding %s for user '%s'", embedding_id, current_user.username)
+    changes = payload.model_dump(exclude_none=True)
+    _, record = await svc_embeddings.update(svc, owner, collection, embedding_id, changes)
     return EmbeddingRecord(**record)
 
 
-@router.delete(
-    "/{embedding_id}", response_model=DeleteResponse, summary="Delete an embedding"
-)
+@router.delete("/{embedding_id}", response_model=DeleteResponse, summary="Delete an embedding")
 async def delete_user_embedding(
     embedding_id: str,
     collection: str = Query(..., description="Collection the embedding belongs to"),
-    client: AsyncQdrantClient = Depends(get_qdrant_client),
-    current_user: UserContext = Depends(get_current_user),
+    svc: Services = Depends(get_services),
+    owner: Owner = Depends(get_owner),
 ) -> DeleteResponse:
-    logger.info(
-        "Deleting embedding %s for user '%s' from collection '%s'",
-        embedding_id,
-        current_user.username,
-        collection,
-    )
-    deleted = await delete_embedding(
-        client, Owner.from_context(current_user), collection, embedding_id
-    )
-    if not deleted:
-        logger.warning(
-            "Embedding %s not found for user '%s' in collection '%s'",
-            embedding_id,
-            current_user.username,
-            collection,
-        )
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Embedding '{embedding_id}' not found in collection '{collection}'.",
-        )
-    logger.info("Deleted embedding %s for user '%s'", embedding_id, current_user.username)
-    return DeleteResponse(id=embedding_id, user_id=current_user.username, deleted=True)
+    await svc_embeddings.delete(svc, owner, collection, embedding_id)
+    return DeleteResponse(id=embedding_id, user_id=owner.username, deleted=True)

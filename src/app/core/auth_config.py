@@ -1,0 +1,198 @@
+"""AUTH_* env -> one validated ``AuthConfig``.
+
+Presets supply defaults; explicit AUTH_* values win; the mode is never inferred."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Preset = Literal["none", "oidc", "tapis"]
+
+# Asymmetric only. "none" and HS* (shared-secret) are never accepted: with a
+# public JWKS, HS* would let anyone sign with the public key as the secret.
+SAFE_ALGORITHMS = frozenset(
+    {"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"}
+)
+TENANT_PLACEHOLDER = "{tenant}"
+
+
+class IssuerSpec(BaseModel):
+    """One entry of ``AUTH_ISSUERS``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    issuer: str = Field(min_length=1)
+    jwks_url: str | None = None
+    audience: str | None = None
+
+
+@dataclass(frozen=True)
+class IssuerConfig:
+    issuer: str
+    jwks_url: str | None = None  # None -> OIDC discovery at startup
+    audience: str | None = None
+
+
+@dataclass(frozen=True)
+class AuthConfig:
+    preset: Preset
+    issuers: tuple[IssuerConfig, ...] = ()
+    headers: tuple[str, ...] = ()
+    algorithms: tuple[str, ...] = ("RS256",)
+    audience: str | None = None
+    username_claims: tuple[str, ...] = ("sub",)
+    tenant_claim: str | None = None
+    required_claims: dict[str, str | tuple[str, ...]] = field(default_factory=dict)
+    leeway_seconds: int = 30
+    jwks_cache_seconds: int = 300
+    jwks_min_refresh_seconds: int = 30
+    http_timeout_seconds: float = 5.0
+    anonymous_user: str = "anonymous"
+
+    @property
+    def enabled(self) -> bool:
+        return self.preset != "none"
+
+
+def split_list(value: str | None) -> list[str]:
+    """Comma-separated (``a, b``) or JSON array (``["a","b"]``)."""
+    if value is None or not value.strip():
+        return []
+    text = value.strip()
+    if text.startswith("["):
+        return [str(v).strip() for v in json.loads(text) if str(v).strip()]
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
+def _expand_issuer(issuer: str, jwks_url: str | None, tenants: list[str]) -> list[IssuerConfig]:
+    """``{tenant}`` in AUTH_ISSUER / AUTH_JWKS_URL yields one issuer per AUTH_TENANTS entry."""
+    templated = TENANT_PLACEHOLDER in issuer or TENANT_PLACEHOLDER in (jwks_url or "")
+    if not templated:
+        return [IssuerConfig(issuer, jwks_url)]
+    if TENANT_PLACEHOLDER not in issuer:
+        raise ValueError("AUTH_JWKS_URL uses {tenant} but AUTH_ISSUER does not.")
+    if not tenants:
+        raise ValueError("AUTH_ISSUER uses {tenant} but AUTH_TENANTS lists no tenants.")
+    return [
+        IssuerConfig(
+            issuer.replace(TENANT_PLACEHOLDER, t),
+            jwks_url.replace(TENANT_PLACEHOLDER, t) if jwks_url else None,
+        )
+        for t in tenants
+    ]
+
+
+def _required_claims(raw: dict[str, Any]) -> dict[str, str | tuple[str, ...]]:
+    out: dict[str, str | tuple[str, ...]] = {}
+    for claim, expected in raw.items():
+        if isinstance(expected, list):
+            if not expected:
+                raise ValueError(f"AUTH_REQUIRED_CLAIMS[{claim!r}] must not be an empty list.")
+            out[claim] = tuple(str(v) for v in expected)
+        else:
+            out[claim] = str(expected)
+    return out
+
+
+def resolve_auth(s: Any) -> AuthConfig:
+    """Build the effective config from a Settings-like object; raise ValueError on misconfiguration."""
+    preset: Preset = s.auth_preset
+    base = dict(
+        leeway_seconds=s.auth_leeway_seconds,
+        jwks_cache_seconds=s.auth_jwks_cache_seconds,
+        jwks_min_refresh_seconds=s.auth_jwks_min_refresh_seconds,
+        http_timeout_seconds=s.auth_http_timeout_seconds,
+        anonymous_user=s.auth_anonymous_user,
+    )
+
+    tenants = split_list(s.auth_tenants)
+    if preset == "none":
+        configured = [
+            name
+            for name, value in (
+                ("AUTH_ISSUER", s.auth_issuer),
+                ("AUTH_JWKS_URL", s.auth_jwks_url),
+                ("AUTH_ISSUERS", s.auth_issuers),
+                ("AUTH_TENANTS", tenants),
+            )
+            if value
+        ]
+        if configured:
+            # Fail closed: issuer settings without a preset almost always mean a
+            # forgotten AUTH_PRESET, which would otherwise expose the service.
+            raise ValueError(
+                f"AUTH_PRESET is 'none' (authentication disabled) but {', '.join(configured)} "
+                "is set. Set AUTH_PRESET=oidc or AUTH_PRESET=tapis to enable authentication, "
+                "or remove those settings to run without it."
+            )
+        return AuthConfig(preset="none", **base)
+
+    if preset == "tapis":
+        defaults = dict(
+            headers=("X-Tapis-Token",),
+            username_claims=("tapis/username", "sub"),
+            tenant_claim="tapis/tenant_id",
+            required_claims={"tapis/token_type": "access"},
+        )
+    else:
+        defaults = dict(
+            headers=("Authorization",),
+            username_claims=("preferred_username", "sub"),
+            tenant_claim=None,
+            required_claims={},
+        )
+
+    issuers = [IssuerConfig(i.issuer, i.jwks_url, i.audience) for i in s.auth_issuers]
+    if s.auth_issuer:
+        issuers += _expand_issuer(s.auth_issuer, s.auth_jwks_url, tenants)
+    elif s.auth_jwks_url:
+        raise ValueError("AUTH_JWKS_URL is set without AUTH_ISSUER.")
+    if not issuers:
+        raise ValueError(f"AUTH_PRESET={preset} needs at least one issuer: set AUTH_ISSUER or AUTH_ISSUERS.")
+    seen: set[str] = set()
+    for item in issuers:
+        if item.issuer in seen:
+            raise ValueError(f"Issuer {item.issuer!r} is configured more than once.")
+        seen.add(item.issuer)
+
+    tenant_claim = s.auth_tenant_claim or defaults["tenant_claim"]
+    if tenants and not tenant_claim:
+        raise ValueError("AUTH_TENANTS is set but there is no tenant claim: set AUTH_TENANT_CLAIM.")
+    if preset == "tapis" and not tenants:
+        raise ValueError(
+            "AUTH_PRESET=tapis needs AUTH_TENANTS (comma list); otherwise tokens from "
+            "any tenant would be accepted."
+        )
+
+    algorithms = tuple(split_list(s.auth_algorithms) or ["RS256"])
+    unsafe = [a for a in algorithms if a not in SAFE_ALGORITHMS]
+    if unsafe:
+        raise ValueError(
+            f"AUTH_ALGORITHMS contains {unsafe}; only asymmetric algorithms are allowed "
+            f"({', '.join(sorted(SAFE_ALGORITHMS))})."
+        )
+
+    headers = tuple(split_list(s.auth_headers)) or defaults["headers"]
+    username = tuple(split_list(s.auth_username_claim)) or defaults["username_claims"]
+    required = (
+        _required_claims(s.auth_required_claims)
+        if s.auth_required_claims is not None
+        else dict(defaults["required_claims"])
+    )
+    if tenants:
+        required.setdefault(tenant_claim, tuple(tenants))
+    return AuthConfig(
+        preset=preset,
+        issuers=tuple(issuers),
+        headers=headers,
+        algorithms=algorithms,
+        audience=s.auth_audience,
+        username_claims=username,
+        tenant_claim=tenant_claim,
+        required_claims=required,
+        **base,
+    )

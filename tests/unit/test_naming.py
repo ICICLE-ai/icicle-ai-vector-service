@@ -7,14 +7,9 @@ first class below is the one that matters.
 
 import pytest
 
-from src.app.db.naming import (
-    SEPARATOR,
-    Owner,
-    display_name,
-    owns,
-    physical_name,
-    slugify,
-)
+from src.app.domain.models import SEPARATOR, Owner
+from src.app.domain.naming import display_name, owns, physical_name
+from src.app.domain.shared import slugify
 
 TENANT = "icicleai"
 
@@ -74,9 +69,14 @@ class TestOwner:
         with pytest.raises(Exception):
             owner.username = "bob"
 
-    def test_from_context(self):
-        context = type("Ctx", (), {"username": "alice", "tenant_id": TENANT})()
+    def test_from_context_uses_the_tenant(self):
+        context = type("Ctx", (), {"username": "alice", "tenant": TENANT, "issuer": "https://iss"})()
         assert Owner.from_context(context) == Owner("alice", TENANT)
+
+    def test_issuer_is_the_tenant_when_there_is_no_tenant_claim(self):
+        a = type("Ctx", (), {"username": "alice", "tenant": None, "issuer": "https://a"})()
+        b = type("Ctx", (), {"username": "alice", "tenant": None, "issuer": "https://b"})()
+        assert Owner.from_context(a).namespace != Owner.from_context(b).namespace
 
     def test_unnameable_username_still_produces_a_namespace(self):
         """A username of only punctuation must not yield an empty prefix."""
