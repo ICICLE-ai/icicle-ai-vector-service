@@ -67,7 +67,15 @@ async def startup(services: Services) -> None:
         logger.warning("Could not verify payload indexes (continuing): %s", type(exc).__name__)
     await provision_shared(services)
     if services.settings.rerank_preload and services.reranker.available:
-        await services.reranker.preload()
+        try:
+            await services.reranker.preload()
+        except OSError as exc:
+            raise SystemExit(
+                f"Could not load reranker model {services.reranker.default_model!r}: "
+                f"{exc.strerror or type(exc).__name__} ({exc.filename or 'model cache'}). "
+                "Unset FASTEMBED_CACHE_PATH to use the image default (/opt/models), or point it "
+                "at a writable volume, and check the value has no extra spaces."
+            ) from exc
     logger.info("Ready: %s", describe(services))
 
 

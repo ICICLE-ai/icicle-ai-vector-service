@@ -111,3 +111,17 @@ def test_list_settings_accept_star_comma_or_json(monkeypatch, raw, expected):
     s = Settings(_env_file=None, qdrant_url="http://q")
     assert s.allowed_origins == expected
     assert "BAAI/bge-reranker-base" in s.rerank_allowed_models
+
+
+def test_surrounding_spaces_in_env_values_are_ignored(monkeypatch):
+    """Pod UIs easily keep a trailing space; it must not change a URL, path or issuer."""
+    monkeypatch.delenv("AUTH_TENANTS", raising=False)
+    monkeypatch.setenv("QDRANT_URL", " http://q:6333 ")
+    monkeypatch.setenv("FASTEMBED_CACHE_PATH", "/opt/models ")
+    monkeypatch.setenv("AUTH_PRESET", "oidc ")
+    monkeypatch.setenv("AUTH_ISSUER", "https://iss.example.org ")
+    monkeypatch.setenv("AUTH_JWKS_URL", " https://iss.example.org/jwks")
+    s = Settings(_env_file=None)
+    assert s.qdrant_url == "http://q:6333" and s.fastembed_cache_path == "/opt/models"
+    assert s.auth_config().issuers[0].issuer == "https://iss.example.org"
+    assert s.auth_config().issuers[0].jwks_url == "https://iss.example.org/jwks"
