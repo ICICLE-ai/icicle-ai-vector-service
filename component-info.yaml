@@ -3,12 +3,12 @@
   primaryThrust: "core/CI4AI"
   name: "ICICLE AI Vector DB Service"
   status: "ProductionRelease"
-  description: "FastAPI + Qdrant vector storage and retrieval service for the ICICLE AI Tapis tenant. This service handles storage, search, and reranking."
+  description: "Multi-tenant vector storage and retrieval API for RAG, built on FastAPI and Qdrant. Clients send embeddings from any model; the service keeps each user's data isolated and searches by similarity, MMR, hybrid (dense + BM25) or keyword, with plug-in cross-encoder reranking (ONNX on CPU or an external TEI/vLLM server), shared tenant collections with editor and admin roles, and vendor-neutral JWT auth (OIDC or Tapis), all configured through environment variables."
   componentVersion: "2.0.0"
   targetIcicleRelease: "2026-12"
 
   hasDependentComponents:
-    - related_to: "ICICLEAIVectorDBService:0.1.0"
+    - related_to: "ICICLEAIVectorDBService:1.0.0"
       relationship_type: "DependsOn"
 
   licenseUrl: "https://github.com/ICICLE-ai/icicle-ai-vector-service?tab=GPL-3.0-1-ov-file"
