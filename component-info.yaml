@@ -1,11 +1,11 @@
-- id: "ICICLEAIVectorDBService:1.0.0"
+- id: "ICICLEAIVectorDBService:2.0.0"
   owner: "Amit Vyas"
   primaryThrust: "core/CI4AI"
   name: "ICICLE AI Vector DB Service"
   status: "ProductionRelease"
   description: "FastAPI + Qdrant vector storage and retrieval service for the ICICLE AI Tapis tenant. This service handles storage, search, and reranking."
-  componentVersion: "1.0.0"
-  targetIcicleRelease: "2026-09"
+  componentVersion: "2.0.0"
+  targetIcicleRelease: "2026-12"
 
   hasDependentComponents:
     - related_to: "ICICLEAIVectorDBService:0.1.0"

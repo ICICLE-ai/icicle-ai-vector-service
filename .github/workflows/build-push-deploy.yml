@@ -192,7 +192,7 @@ jobs:
         with:
           url: 'https://icicleai.tapis.io/v3/pods/${{ vars.POD_ID }}/restart'
           method: 'GET'
-          customHeaders: '{"Content-Type": "application/json", "X-Tapis-Token": "${{ secrets.TAPIS_ICICLE_PROD_TOKEN }}"}'
+          customHeaders: '{"Content-Type": "application/json", "X-Tapis-Token": "${{ secrets.TAPIS_TOKEN }}"}'
 
       - name: Wait for pod restart
         run: sleep 120

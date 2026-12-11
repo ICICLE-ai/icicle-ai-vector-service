@@ -1,12 +1,37 @@
+<div align="center">
+
 # ICICLE AI Vector Service
 
-Vector storage and retrieval for **ICICLE AI**. Clients send their own pre-computed embeddings; the service stores them per user and searches by similarity, MMR, hybrid (dense + BM25) or keyword, with optional ONNX cross-encoder reranking. Each user's data is physically isolated, operators can publish shared collections the whole tenant can search, and the whole service is configured through environment variables, so one Docker image runs anywhere.
+**Secure, multi-tenant vector search for RAG: hybrid search, plug-in rerankers and shared collections, configured entirely by env.**
+
+[![Build](https://github.com/ICICLE-ai/icicle-ai-vector-service/actions/workflows/build-push-deploy.yml/badge.svg)](https://github.com/ICICLE-ai/icicle-ai-vector-service/actions/workflows/build-push-deploy.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![Version](https://img.shields.io/badge/version-2.0.0-informational.svg)](pyproject.toml)
+[![Python](https://img.shields.io/badge/python-3.11%2B-3776AB.svg?logo=python&logoColor=white)](pyproject.toml)
+[![OpenAPI](https://img.shields.io/badge/OpenAPI-3.1-6BA539.svg?logo=openapiinitiative&logoColor=white)](openapi.json)
+[![Qdrant](https://img.shields.io/badge/Qdrant-vector%20store-DC244C.svg)](https://qdrant.tech/)
+[![ONNX Runtime](https://img.shields.io/badge/ONNX%20Runtime-CPU-005CED.svg)](https://onnxruntime.ai/)
+[![Docker](https://img.shields.io/badge/Docker-ready-2496ED.svg?logo=docker&logoColor=white)](#how-to-deploy-on-tapis-or-anywhere)
+
+[Quickstart](#quickstart-run-it-and-search-in-five-minutes) · [Configuration](#configuration-at-a-glance) · [API](#api-endpoints) · [Architecture](#architecture) · [Docs](docs/) · [Issues](https://github.com/ICICLE-ai/icicle-ai-vector-service/issues)
+
+</div>
+
+Self-hosted retrieval API for RAG. Clients send embeddings from any model; the service stores them per user and returns ranked results through one versioned REST API.
+
+- **Four search modes, one endpoint:** `similarity`, `mmr`, `hybrid` (dense + BM25, fused with RRF) and `keyword` (BM25), with filters on topic, metadata, text and time.
+- **Plug-in rerankers, picked by env:** a cross-encoder in-process on CPU (ONNX, `bge-reranker-base` or MiniLM), or any TEI, vLLM, Infinity or Cohere-compatible reranking server on CPU or GPU. Scores are 0–1.
+- **Isolated by default, shareable on purpose:** every user's collections are physically separate; shared collections that the whole tenant can search, with editor and admin roles, are declared in env.
+- **Vendor-neutral auth, picked by env:** `none` for local dev, any OIDC provider (Keycloak, Auth0, Entra ID, Okta, …), or Tapis. Several issuers and tenants are supported.
+- **One image, any deployment:** every setting is an environment variable; nothing provider-specific is baked in. The vector store sits behind an interface (Qdrant today).
+
+Pairs with the [ICICLE AI Embed Service](https://github.com/ICICLE-ai/icicle-ai-embed-service): that service produces vectors, this one stores and searches them.
 
 **Tags:** `AI4CI` `Software`
 
 ### License
 
-[License: GPL v3](https://www.gnu.org/licenses/gpl-3.0)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 
 This project is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE) for details.
 
@@ -15,6 +40,10 @@ This project is licensed under the GNU General Public License v3.0. See [LICENSE
 - [Qdrant Documentation](https://qdrant.tech/documentation/)
 - [FastAPI Documentation](https://fastapi.tiangolo.com/)
 - [fastembed (ONNX BM25 and cross-encoders)](https://github.com/qdrant/fastembed)
+- [ONNX Runtime](https://onnxruntime.ai/)
+- [Text Embeddings Inference (reranking server)](https://github.com/huggingface/text-embeddings-inference)
+- [OpenID Connect Discovery](https://openid.net/specs/openid-connect-discovery-1_0.html)
+- [RFC 9457: Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457)
 - [Tapis Project](https://tapis-project.org/)
 - [Diataxis Framework](https://diataxis.fr/)
 
@@ -330,25 +359,52 @@ The migration table is in [docs/api.md](docs/api.md#migrating-from-v1).
 
 # Reference
 
-| Method & path | Purpose |
-|---|---|
-| `POST /v2/search` | Search: `similarity`, `mmr`, `hybrid`, `keyword`, optional `rerank` |
-| `GET /v2/collections` · `GET /v2/collections/{c}` | List / inspect collections (personal and shared) |
-| `DELETE /v2/collections/{c}` · `DELETE /v2/collections?confirm=true` | Delete one collection / everything you own |
-| `POST /v2/collections/{c}/embeddings` | Add embeddings (batch) |
-| `GET /v2/collections/{c}/embeddings` | Page through embeddings |
-| `GET` · `PATCH` · `DELETE /v2/collections/{c}/embeddings/{id}` | Read / update / delete one |
-| `POST /v2/collections/{c}/embeddings:delete` | Delete by ids, filter, or all |
-| `GET /v2/capabilities` | Modes, rerank models, store features, limits |
-| `GET /healthz` · `GET /readyz` | Liveness · readiness |
-| `/v1/*` | Deprecated; still served. See [docs/api.md](docs/api.md#versioning) |
+## API endpoints
+
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| `POST` | `/v2/search` | yes | Search: `similarity`, `mmr`, `hybrid` or `keyword`, optional `rerank` |
+| `GET` | `/v2/collections` | yes | List collections you can read (personal and shared) |
+| `DELETE` | `/v2/collections?confirm=true` | yes | Delete everything you own (shared data untouched) |
+| `GET` | `/v2/collections/{c}` | yes | Inspect one collection |
+| `DELETE` | `/v2/collections/{c}` | yes | Delete one collection (shared: admins only) |
+| `POST` | `/v2/collections/{c}/embeddings` | yes | Add embeddings (batch) |
+| `GET` | `/v2/collections/{c}/embeddings` | yes | Page through embeddings |
+| `GET` · `PATCH` · `DELETE` | `/v2/collections/{c}/embeddings/{id}` | yes | Read / update / delete one embedding |
+| `POST` | `/v2/collections/{c}/embeddings:delete` | yes | Delete by ids, filter, or all |
+| `GET` | `/v2/capabilities` | no | Modes, rerank models, store features, limits, auth header |
+| `GET` | `/healthz` · `/readyz` | no | Liveness · readiness |
+| | `/v1/*` | yes | **Deprecated**, still served. See [docs/api.md](docs/api.md#versioning) |
+
+Errors on `/v2` are RFC 9457 `application/problem+json` with a stable `code`.
+
+## Configuration at a glance
+
+Only `QDRANT_URL` is always required. Every variable, with defaults: [docs/configuration.md](docs/configuration.md).
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `QDRANT_URL` / `QDRANT_API_KEY` | — / none | Vector store |
+| `AUTH_PRESET` | `none` | `none`, `oidc` or `tapis` |
+| `AUTH_ISSUER` / `AUTH_JWKS_URL` | — / discovered | Token issuer (required for `oidc`/`tapis`) |
+| `AUTH_TENANTS` | — | Accepted tenants (required for `tapis`) |
+| `AUTH_HEADERS` | from preset | Token headers, e.g. `X-Tapis-Token,Authorization` |
+| `RERANK_BACKEND` | `onnx` | `onnx` (in-process), `tei` or `cohere` (remote, needs `RERANK_URL`) |
+| `RERANK_MODEL` | `Xenova/ms-marco-MiniLM-L-6-v2` | Default cross-encoder |
+| `RERANK_PRELOAD` | `false` | Load the reranker at startup |
+| `SHARED_COLLECTIONS` | none | Shared collections (JSON), see above |
+| `WEB_CONCURRENCY` | `2` | Uvicorn workers; start with `1` and measure |
+| `ALLOWED_ORIGINS` | `*` | Browser origins (CORS) |
+| `LOG_FORMAT` / `LOG_LEVEL` | `text` / `INFO` | Logging |
+
+## Documentation
 
 | Document | Contents |
-|---|---|
+| --- | --- |
 | [docs/api.md](docs/api.md) | Every endpoint, request and response fields, error codes, v1 → v2 migration |
 | [docs/search.md](docs/search.md) | Retrieval modes, reranking, models, filters, tuning |
 | [docs/configuration.md](docs/configuration.md) | Every environment variable |
 | [docs/shared-collections.md](docs/shared-collections.md) | Declaring and managing shared collections |
 | [docs/architecture.md](docs/architecture.md) | Components, layers, request flow, adding a vector store |
 | [docs/operations.md](docs/operations.md) | Running, sizing, probes, logging, upgrading |
-| [openapi.json](openapi.json) | Machine-readable API schema |
+| [openapi.json](openapi.json) | Machine-readable API schema; served live at `/openapi.json`, Swagger UI at `/docs` |
