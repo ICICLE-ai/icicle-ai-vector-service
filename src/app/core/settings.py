@@ -36,7 +36,8 @@ def canonical_rerank_model(name: str) -> str:
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env", env_prefix="", extra="ignore", populate_by_name=True
+        env_file=".env", env_prefix="", extra="ignore", populate_by_name=True,
+        str_strip_whitespace=True,  # a stray space in a pod env value must not break startup
     )
     _auth: AuthConfig = PrivateAttr()
 
@@ -89,6 +90,7 @@ class Settings(BaseSettings):
     rerank_url: str | None = None  # full endpoint, e.g. http://reranker:8080/rerank
     rerank_api_key: str | None = None
     rerank_timeout_seconds: float = Field(10.0, gt=0)
+    fastembed_cache_path: str | None = None  # model download cache; the image sets /opt/models
 
     # --- Storage ---
     drop_empty_collections: bool = True
@@ -109,12 +111,19 @@ class Settings(BaseSettings):
 
     @field_validator(
         "qdrant_api_key", "auth_issuer", "auth_jwks_url", "auth_audience", "auth_headers",
-        "auth_username_claim", "auth_tenant_claim", "auth_tenants", "v1_sunset", "shared_collections_file", "rerank_url", "rerank_api_key",
+        "auth_username_claim", "auth_tenant_claim", "auth_tenants", "v1_sunset", "shared_collections_file", "rerank_url", "rerank_api_key", "fastembed_cache_path",
         mode="before",
     )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
+
+    @model_validator(mode="before")
+    @classmethod
+    def _strip_values(cls, data: object) -> object:
+        if isinstance(data, dict):
+            return {k: v.strip() if isinstance(v, str) else v for k, v in data.items()}
+        return data
 
     @field_validator("allowed_origins", "rerank_allowed_models", mode="before")
     @classmethod

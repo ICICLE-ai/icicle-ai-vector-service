@@ -25,8 +25,9 @@ def _to_vector(embedding: Any) -> SparseVector:
 
 
 class Bm25Encoder:
-    def __init__(self, cpu: CpuExecutor, model_name: str = "Qdrant/bm25") -> None:
+    def __init__(self, cpu: CpuExecutor, model_name: str = "Qdrant/bm25", cache_dir: str | None = None) -> None:
         self.model_name = model_name
+        self._cache_dir = cache_dir
         self._cpu = cpu
         self._model: Any = None
         self._lock = threading.Lock()
@@ -37,7 +38,7 @@ class Bm25Encoder:
                 if self._model is None:
                     from fastembed import SparseTextEmbedding
 
-                    self._model = SparseTextEmbedding(self.model_name, language="english")
+                    self._model = SparseTextEmbedding(self.model_name, language="english", cache_dir=self._cache_dir)
         return self._model
 
     def _documents(self, texts: Sequence[str]) -> list[SparseVector]:

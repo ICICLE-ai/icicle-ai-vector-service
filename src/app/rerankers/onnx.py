@@ -42,6 +42,7 @@ class OnnxCrossEncoder(CrossEncoder):
         threads: int,
         concurrency: int,
         max_candidates: int,
+        cache_dir: str | None = None,
     ) -> None:
         super().__init__(
             default_model=default_model,
@@ -52,6 +53,7 @@ class OnnxCrossEncoder(CrossEncoder):
         )
         self._cpu = cpu
         self._threads = threads
+        self._cache_dir = cache_dir
         self._models: dict[str, Any] = {}
         self._lock = threading.Lock()
 
@@ -74,7 +76,7 @@ class OnnxCrossEncoder(CrossEncoder):
                 from fastembed.rerank.cross_encoder import TextCrossEncoder
 
                 logger.info("Loading cross-encoder %s (ONNX, CPU)", name)
-                model = TextCrossEncoder(name, threads=self._threads or None)
+                model = TextCrossEncoder(name, threads=self._threads or None, cache_dir=self._cache_dir)
                 self._models[name] = model
         return model
 

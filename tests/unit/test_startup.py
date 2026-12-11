@@ -112,3 +112,23 @@ async def test_failed_discovery_stops_startup(monkeypatch):
     cfg = Settings(_env_file=None, auth_preset="oidc", auth_issuer="https://idp.example.org")
     with pytest.raises(SystemExit, match="discovery failed"):
         await main.start_auth(FastAPI(), cfg)
+
+
+async def test_unwritable_model_cache_stops_startup_with_a_clear_message(services, monkeypatch):
+    async def denied():
+        raise PermissionError(13, "Permission denied", "/opt/models ")
+
+    monkeypatch.setattr(services.settings, "rerank_preload", True)
+    monkeypatch.setattr(services.reranker, "preload", denied)
+    with pytest.raises(SystemExit, match="Unset FASTEMBED_CACHE_PATH"):
+        await main.startup(services)
+
+
+def test_model_cache_path_reaches_both_models(monkeypatch):
+    from src.app.core.settings import Settings
+    from src.app.services.container import build_services
+
+    monkeypatch.setenv("FASTEMBED_CACHE_PATH", "/data/models ")
+    svc = build_services(Settings(_env_file=None, qdrant_url="http://q"), store=object())
+    assert svc.sparse._cache_dir == "/data/models"
+    assert svc.reranker._cache_dir == "/data/models"

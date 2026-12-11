@@ -68,7 +68,9 @@ def build_reranker(settings: Settings, cpu: CpuExecutor, pool: int) -> CrossEnco
         max_candidates=settings.rerank_max_candidates,
     )
     if settings.rerank_backend == "onnx":
-        return OnnxCrossEncoder(cpu, threads=settings.onnx_threads or 1, **common)
+        return OnnxCrossEncoder(
+            cpu, threads=settings.onnx_threads or 1, cache_dir=settings.fastembed_cache_path, **common
+        )
     return HttpCrossEncoder(
         url=settings.rerank_url or "",
         api_format=settings.rerank_backend,
@@ -78,7 +80,18 @@ def build_reranker(settings: Settings, cpu: CpuExecutor, pool: int) -> CrossEnco
     )
 
 
+def quiet_onnxruntime() -> None:
+    """Hide ONNX Runtime's startup warnings (telemetry id, PCI bus probing); errors still show."""
+    try:
+        import onnxruntime
+
+        onnxruntime.set_default_logger_severity(3)
+    except Exception:  # pragma: no cover - optional dependency
+        pass
+
+
 def build_services(settings: Settings, store: VectorStore | None = None) -> Services:
+    quiet_onnxruntime()
     pool = settings.cpu_pool_size or default_pool_size(settings.web_concurrency)
     cpu = CpuExecutor(pool)
     store = store or build_store(settings)
@@ -87,7 +100,7 @@ def build_services(settings: Settings, store: VectorStore | None = None) -> Serv
         store=store,
         catalog=SharedCatalog(settings.shared_collections),
         cpu=cpu,
-        sparse=Bm25Encoder(cpu, settings.sparse_model),
+        sparse=Bm25Encoder(cpu, settings.sparse_model, settings.fastembed_cache_path),
         reranker=build_reranker(settings, cpu, pool),
         collections=CollectionCache(store, settings.collection_cache_seconds),
     )
